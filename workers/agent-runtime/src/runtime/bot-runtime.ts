@@ -374,7 +374,6 @@ import {
 	loopMessageCompactionGroups,
 	reducedCompactionRowsAfterOutputLimit,
 	type CompactionCandidateEstimate,
-	type CompactionSelectionOptions,
 } from '../compaction/selection';
 import {
 	CompactionAttemptPlan,
@@ -3379,9 +3378,6 @@ export class BotRuntime {
 				} else {
 					outcome = await this.runLocalSimulation(bot, runId, input, runContext);
 				}
-
-
-				await this.compactIfNeeded(bot, providerSettings, runId, abortController.signal, enlargement, inputBoundary);
 				await this.renewProgressLease(bot.id, runId, abortController.signal);
 				const ownerNotices: RuntimeOwnerNotice[] = runContext.mode === 'spotlight' && runContext.spotlightId && outcome.spotlightMutationCount === 0 && !outcome.spotlightOutcomeUncertain
 					? [{ kind: 'spotlight_no_reaction', participant: runtimeNoticeParticipant(bot), runId, spotlightId: runContext.spotlightId, now: new Date().toISOString() }]
@@ -4401,7 +4397,7 @@ export class BotRuntime {
 				return finishProviderLoop();
 			}
 			// No lease renewal here: the first await of a round is the renewal at
-			// the top of `maybeCompact` (through `ensureProviderPromptWithinBudget`),
+			// the top of `ensureProviderPromptWithinBudget`,
 			// and only local work comes before it. A stopped or deleted participant
 			// therefore stops at the same point, with one D1 write less per round.
 			let response: ProviderResponse;
@@ -4498,7 +4494,7 @@ export class BotRuntime {
 						this.runStorageTransactionSync(() => {
 							const log = this.agentLogStore();
 							const attemptId = log.latestAttempt(logicalRequestId!);
-							if (attemptId !== null) log.settle(attemptId, agentLogFailure(outputLimitError));
+							if (attemptId !== null) log.settle(attemptId, { ...agentLogFailure(outputLimitError), ...rejectedProviderStream(failedResponse, true) });
 							log.finish(logicalRequestId!, 'failed');
 						});
 						return;
@@ -4551,7 +4547,7 @@ export class BotRuntime {
 				}
 				if (!allToolCallsDroppedResponse) break;
 				const droppedAttemptId = this.agentLogStore().latestAttempt(logicalRequestId);
-				if (droppedAttemptId !== null) this.agentLogStore().settle(droppedAttemptId, { kind: 'dropped_invalid_output', droppedCalls: sanitized.dropped.map(call => ({ id: call.id, name: call.name, reason: call.reason, argumentsPreview: call.argumentsPreview })) });
+				if (droppedAttemptId !== null) this.agentLogStore().settle(droppedAttemptId, { kind: 'dropped_invalid_output', droppedCalls: sanitized.dropped.map(call => ({ id: call.id, name: call.name, reason: call.reason, argumentsPreview: call.argumentsPreview })), ...rejectedProviderStream(failedResponse, false) });
 				this.appendDroppedProviderResponseAttempt(
 					context,
 					runId,
@@ -5204,7 +5200,7 @@ export class BotRuntime {
 			} catch (error) {
 				routingRetry.recordFailure(error, request.model);
 				this.agentLogStore().recordAttribution(attemptId, inferenceAttribution);
-				this.agentLogStore().settle(attemptId, agentLogFailure(error));
+				this.agentLogStore().settle(attemptId, rejectedProviderFailure(error, 'excerpt'));
 				this.recordProviderTokenCalibrationSampleFromError({
 					attempt: calibrationAttempt,
 					createdAt,
@@ -5470,7 +5466,7 @@ export class BotRuntime {
 				routingRetry.recordFailure(error, request.model);
 				this.agentLogStore().recordAttribution(attemptId, inferenceAttribution);
 				const publishFailure = () => this.runStorageTransactionSync(() => {
-					this.agentLogStore().settle(attemptId, agentLogFailure(error));
+					this.agentLogStore().settle(attemptId, rejectedProviderFailure(error, 'body'));
 					this.agentLogStore().finish(requestId, 'failed');
 				});
 				const failed = !legacyCost ? providerTokenUsageMetadataFromError(error) : null;
@@ -6884,7 +6880,7 @@ export class BotRuntime {
 
 		if (response.ok) {
 			if (!response.body) {
-				throw new ProviderRequestError(502, settings.model, endpoint, 'Inference provider did not return a streaming response body.');
+				throw new ProviderRequestError(502, settings.model, endpoint, 'Inference provider did not return a streaming response body.', { rawResponse: '' });
 			}
 			const responseId = openRouterGenerationIdFromHeaders(response.headers);
 			return {
@@ -8169,17 +8165,6 @@ export class BotRuntime {
 		return this.spotlightTickQueue().receipt(spotlightId, spotlightSnapshotSeenKeys);
 	}
 
-	private async compactIfNeeded(
-		bot: RuntimeBotDocument,
-		settings: LocalizedProviderSettings,
-		runId: string,
-		signal: AbortSignal,
-		enlargement: CompactionEnlargementAllowance,
-		inputBoundary?: CompactionInputBoundary,
-	): Promise<void> {
-		await this.maybeCompact(bot, settings, runId, signal, { reason: 'threshold' }, enlargement, inputBoundary);
-	}
-
 	private async ensureProviderPromptWithinBudget(
 		bot: RuntimeBotDocument,
 		settings: LocalizedProviderSettings,
@@ -8189,23 +8174,6 @@ export class BotRuntime {
 		enlargement: CompactionEnlargementAllowance,
 		inputBoundary?: CompactionInputBoundary,
 	): Promise<ProviderPromptBudgetCheck> {
-		const result = await this.maybeCompact(bot, settings, runId, signal, { reason: 'prompt_budget', providerTools }, enlargement, inputBoundary);
-		if (!result) {
-			throw new Error('Prompt-budget compaction finished without a budget check.');
-		}
-		return result;
-	}
-
-	private async maybeCompact(
-		bot: RuntimeBotDocument,
-		settings: LocalizedProviderSettings,
-		runId: string,
-		signal: AbortSignal,
-		options: { reason: 'threshold' } | { reason: 'prompt_budget'; providerTools: ProviderToolDefinition[] },
-		enlargement: CompactionEnlargementAllowance,
-		inputBoundary?: CompactionInputBoundary,
-	): Promise<ProviderPromptBudgetCheck | null> {
-		let providerTools = options.reason === 'prompt_budget' ? options.providerTools : undefined;
 		let compactionAttempts = 0;
 		let stalls = 0;
 		let bestExcess = Infinity;
@@ -8214,8 +8182,7 @@ export class BotRuntime {
 		const deferredSeqs = new Set<number>();
 		let failedPreference: { selection: RuntimeCompactionSelection; error: unknown } | undefined;
 		for (;;) {
-			// Both threshold and prompt-budget compaction mutate the authoritative
-			// transcript, so cancellation fences them identically.
+			// Fence history reads and mutations against cancellation.
 			await this.renewProgressLease(bot.id, runId, signal);
 			const budgetBot = await this.botWithCurrentRuntimeBudget(bot);
 			const tickSettings = effectiveTickSettings(budgetBot.tickSettings);
@@ -8228,72 +8195,43 @@ export class BotRuntime {
 				settings,
 				this.activeProviderRequestMessages(context, budgetBot, settings, providerTools, providerToolCallsForSettings(settings)),
 			);
-			const thresholdContextEstimate = options.reason === 'threshold' ? this.currentCompactionContextEstimate(context, settings) : null;
-			const limits = thresholdContextEstimate
-				? this.compactionSummaryLimitsForRows(
-						budgetBot,
-						thresholdContextEstimate.rows.map((item) => item.row),
-						thresholdContextEstimate.contextMessagesBySeq,
-						thresholdContextEstimate.calibration,
-						providerTools,
-						compactionMode,
-						requestContextWindowTokens,
-					)
-				: providerCompactionSummaryLimitsForChat(
-						budgetBot,
-						requestMessages.slice(1),
-						calibration,
-						providerTools,
-						compactionMode,
-						requestContextWindowTokens,
-					);
+			const limits = providerCompactionSummaryLimitsForChat(
+				budgetBot, requestMessages.slice(1), calibration, providerTools, compactionMode, requestContextWindowTokens,
+			);
 			const allowedPromptTokens = limits.nextCompactionTokens;
 			const estimate = this.estimateProviderPromptTokens(settings, requestMessages, providerTools);
 			const overBudgetTokens = Math.max(0, estimate.promptTokens - allowedPromptTokens);
 			const maxCompletionTokens = providerLoopMaxCompletionTokens(tickSettings, requestContextWindowTokens, estimate.promptTokens);
-			if (options.reason === 'prompt_budget') {
-				this.appendEvent(runId, 'provider_token_estimate', {
-					model: settings.model,
-					messageCount: requestMessages.length,
-					toolCount: providerTools.length,
-					contextWindowTokens: requestContextWindowTokens,
-					maxCompletionTokens,
-					compactionMaxCompletionTokens: limits.maxCompletionTokens,
-					nextCompactionTokens: allowedPromptTokens,
-					promptTokens: estimate.promptTokens,
-					allowedPromptTokens,
-					overBudgetTokens,
-					source: estimate.source,
-					calibrationSampleCount: estimate.calibrationSampleCount,
-					...(estimate.baselinePromptTokens !== undefined ? { baselinePromptTokens: estimate.baselinePromptTokens } : {}),
-					...(estimate.baselineMessageCount !== undefined ? { baselineMessageCount: estimate.baselineMessageCount } : {}),
-					...(estimate.estimatedDeltaTokens !== undefined ? { estimatedDeltaTokens: estimate.estimatedDeltaTokens } : {}),
-				});
-			}
+			this.appendEvent(runId, 'provider_token_estimate', {
+				model: settings.model,
+				messageCount: requestMessages.length,
+				toolCount: providerTools.length,
+				contextWindowTokens: requestContextWindowTokens,
+				maxCompletionTokens,
+				compactionMaxCompletionTokens: limits.maxCompletionTokens,
+				nextCompactionTokens: allowedPromptTokens,
+				promptTokens: estimate.promptTokens,
+				allowedPromptTokens,
+				overBudgetTokens,
+				source: estimate.source,
+				calibrationSampleCount: estimate.calibrationSampleCount,
+				...(estimate.baselinePromptTokens !== undefined ? { baselinePromptTokens: estimate.baselinePromptTokens } : {}),
+				...(estimate.baselineMessageCount !== undefined ? { baselineMessageCount: estimate.baselineMessageCount } : {}),
+				...(estimate.estimatedDeltaTokens !== undefined ? { estimatedDeltaTokens: estimate.estimatedDeltaTokens } : {}),
+			});
 			if (overBudgetTokens === 0) {
-				return options.reason === 'prompt_budget'
-					? {
-							allowedPromptTokens,
-							contextWindowTokens: requestContextWindowTokens,
-							maxCompletionTokens,
-							promptTokens: estimate.promptTokens,
-							providerTools,
-							requestMessages,
-							renderContext: context,
-						}
-					: null;
+				return { allowedPromptTokens, contextWindowTokens: requestContextWindowTokens, maxCompletionTokens,
+					promptTokens: estimate.promptTokens, providerTools, requestMessages, renderContext: context };
 			}
-			if (options.reason === 'prompt_budget') {
-				// Measure progress on the full prompt after the previous selection settled.
-				if (previousSelectionRetiredRows !== undefined && (!previousSelectionRetiredRows || overBudgetTokens >= bestExcess)) stalls += 1;
-				previousSelectionRetiredRows = undefined;
-				bestExcess = Math.min(bestExcess, overBudgetTokens);
-				if (compactionAttempts >= providerPromptCompactionMaxAttempts || stalls >= providerPromptCompactionMaxStalls) {
-					throw new PromptContextCompactionLimitError(estimate.promptTokens, allowedPromptTokens, compactionAttempts);
-				}
-				if (compactionAttempts >= providerPromptCompactionMaxAttempts - 1 || stalls >= providerPromptCompactionMaxStalls - 1) {
-					inputBoundary = undefined;
-				}
+			// Measure progress on the full prompt after the previous selection settled.
+			if (previousSelectionRetiredRows !== undefined && (!previousSelectionRetiredRows || overBudgetTokens >= bestExcess)) stalls += 1;
+			previousSelectionRetiredRows = undefined;
+			bestExcess = Math.min(bestExcess, overBudgetTokens);
+			if (compactionAttempts >= providerPromptCompactionMaxAttempts || stalls >= providerPromptCompactionMaxStalls) {
+				throw new PromptContextCompactionLimitError(estimate.promptTokens, allowedPromptTokens, compactionAttempts);
+			}
+			if (compactionAttempts >= providerPromptCompactionMaxAttempts - 1 || stalls >= providerPromptCompactionMaxStalls - 1) {
+				inputBoundary = undefined;
 			}
 			const compactionSelection = this.compactionRowSelectionForEstimatedBudget(
 				context,
@@ -8304,7 +8242,6 @@ export class BotRuntime {
 				compactionMode,
 				requestContextWindowTokens,
 				{
-					requireMinimumSelectedTokens: options.reason === 'threshold',
 					excessContextTokens: overBudgetTokens,
 					olderInput: inputBoundary && { ...inputBoundary, runId },
 				},
@@ -8318,9 +8255,6 @@ export class BotRuntime {
 				failedPreference = undefined;
 			}
 			if (rowsToCompact.length === 0) {
-				if (options.reason === 'threshold') {
-					return null;
-				}
 				throw new PromptContextBudgetExceededError(estimate.promptTokens, allowedPromptTokens);
 			}
 			const startedBefore = operation.startedRequests;
@@ -8329,8 +8263,8 @@ export class BotRuntime {
 				compactionMaxCompletionTokens: limits.maxCompletionTokens,
 				estimatedPromptTokens: estimate.promptTokens,
 				threshold: allowedPromptTokens,
-				...(options.reason === 'threshold' && thresholdContextEstimate ? { estimatedContextTokens: thresholdContextEstimate.totalTokens } : {}),
-				...(options.reason === 'prompt_budget' ? { allowedPromptTokens, overBudgetTokens } : {}),
+				allowedPromptTokens,
+				overBudgetTokens,
 				...compactionSelectionMetrics(compactionSelection),
 			};
 			let retired: LoopMessageRow[];
@@ -8359,9 +8293,6 @@ export class BotRuntime {
 			}
 			// The retired rows can release a dependency that blocked an earlier group.
 			deferredSeqs.clear();
-			if (options.reason === 'threshold') {
-				return null;
-			}
 		}
 	}
 
@@ -8461,7 +8392,7 @@ export class BotRuntime {
 		providerTools?: ProviderToolDefinition[],
 		mode: ProviderCompactionMode = 'structured_output',
 		contextWindowTokens?: number,
-		options: Pick<CompactionSelectionOptions, 'requireMinimumSelectedTokens'> & {
+		options: {
 			/** How far the ordinary prompt is over its limit. */
 			excessContextTokens?: number;
 			olderInput?: Readonly<CompactionInputBoundary> & { runId: string };
@@ -8477,7 +8408,7 @@ export class BotRuntime {
 			);
 			const olderTokens = olderGroups.reduce((total, group) => total + group.contextTokens, 0);
 			// If the older groups cannot cover the admission deficit, allow all groups immediately.
-			if (olderTokens > (options.requireMinimumSelectedTokens ? 0 : options.excessContextTokens ?? 0)) {
+			if (olderTokens > (options.excessContextTokens ?? 0)) {
 				const olderRows = new Set(olderGroups.flatMap(group => group.rows));
 				if (olderRows.size < rows.length) {
 					estimates = estimates.filter(({ row }) => olderRows.has(row));
@@ -8490,7 +8421,6 @@ export class BotRuntime {
 		const selection = compactionRowSelectionForEstimatedBudget<LoopMessageRow>(estimates, limitTokens, {
 			canIncludeRows: selectedRows =>
 				this.compactionRowsLeaveOutputBudget(bot, selectedRows, contextMessagesBySeq, calibration, providerTools, mode, contextWindowTokens),
-			requireMinimumSelectedTokens: options.requireMinimumSelectedTokens,
 		});
 		if (preferredOlderInput && selection.rows.length === 0) {
 			return this.compactionRowSelectionForEstimatedBudget(context, bot, settings, rows, providerTools, mode, contextWindowTokens, {
@@ -9133,25 +9063,6 @@ export class BotRuntime {
 			this.recordLoopMessageLog(row.seq, 'message', json);
 			this.recordLoopMessageLog(row.seq, 'tool_result', content);
 		}
-	}
-
-	private currentCompactionContextEstimate(context: ResultRenderContext, settings: Pick<ProviderSettings, 'model' | 'baseUrl'>): {
-		totalTokens: number;
-		rowTokens: number;
-		rows: CompactionCandidateEstimate<LoopMessageRow>[];
-		contextMessagesBySeq: Map<number, ChatMessage>;
-		calibration: TextTokenCalibration;
-	} {
-		const calibration = this.textTokenCalibration(settings.model);
-		const history = this.filteredProviderHistoryRowsForSelection(context, this.compactionCandidateRows(), settings, calibration);
-		const rowTokens = history.estimates.reduce((total, item) => total + item.contextTokens, 0);
-		return {
-			totalTokens: rowTokens,
-			rowTokens,
-			rows: history.estimates,
-			contextMessagesBySeq: history.contextMessagesBySeq,
-			calibration,
-		};
 	}
 
 	private compactionCandidateRows(): LoopMessageRow[] {
@@ -11375,7 +11286,9 @@ export function providerRequestErrorFromBody(
 ): ProviderRequestError {
 	const providerError = body.truncated ? undefined : providerErrorCauseFromPayload(parseJsonValue(body.text), status);
 	return new ProviderRequestError(status, model, endpoint, body.excerpt, {
-		retryBody: providerErrorRetryBody(body.text, body.truncated),
+		retryBody: providerErrorRetryBody(body.text || body.excerpt, body.truncated),
+		// An empty raw response keeps the diagnostic separate from provider output.
+		...(body.text === '' ? { rawResponse: '' } : {}),
 		...(providerError ? { providerError } : {}),
 	});
 }
@@ -11452,6 +11365,25 @@ function providerFailureResponseText(error: unknown): string | undefined {
 		return error.rawResponse;
 	}
 	return undefined;
+}
+
+function rejectedProviderFailure(error: unknown, source: 'body' | 'excerpt') {
+	const failure = agentLogFailure(error);
+	const text = providerFailureResponseText(error);
+	const kind = error instanceof ProviderRequestError && error.rawResponse === undefined ? 'excerpt' : source;
+	return text ? { ...failure, rejectedResponse: { kind, text, truncated: kind === 'excerpt' || error instanceof ProviderCompactionOutputLimitError } } : failure;
+}
+
+function rejectedProviderStream(response: ProviderResponse, truncated: boolean) {
+	const { content, reasoning, reasoningFormat, toolCalls } = response;
+	if (!content && !reasoning && !toolCalls.length) return {};
+	// Preserve the original call arguments without copying opaque response metadata.
+	const text = JSON.stringify(providerResponseLogPayload({
+		content, reasoning, reasoningFormat, reasoningDetails: [],
+		toolCalls: toolCalls.map(call => ({ id: call.id, type: call.type,
+			function: { name: call.function.name, arguments: call.function.arguments } })),
+	}, 'invalid'));
+	return { rejectedResponse: { kind: 'stream' as const, text, truncated } };
 }
 
 function providerTokenUsageMetadataFromError(

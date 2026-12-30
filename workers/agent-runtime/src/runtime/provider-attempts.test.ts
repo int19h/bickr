@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { JsonObject } from '@bickr/shared/model';
 import { BotRuntime, runtimeSchema } from './bot-runtime';
-import { agentLogFailure } from './agent-log-store';
+import { AgentLogStore, agentLogFailure } from './agent-log-store';
 import { ownerFacingRuntimeErrorMessage, botFacingRuntimeErrorMessage } from '@bickr/shared/runtime-errors';
 import { RunLiveness, runInactivityMs, untilRunStopped } from './run-liveness';
 import { createRuntimeTestStorage } from './sqlite-test-helper';
@@ -120,6 +120,20 @@ afterEach(() => {
 	vi.unstubAllGlobals();
 	vi.restoreAllMocks();
 	vi.useRealTimers();
+});
+
+it('keeps the diagnostic without a rejected answer after a bodyless 204', async () => {
+	const h = await harness(attempt => attempt === 1 ? new Response(null, { status: 204 }) : loopSuccess());
+	try {
+		const result = h.loop(owner);
+		await vi.advanceTimersByTimeAsync(3_000);
+		expect(await result).toMatchObject({ content: 'Recovered.' });
+		const log = new AgentLogStore(h.runtime.state.storage);
+		expect(log.request(log.byEvent('run', 1)!.id).attempts[0]?.outcome).toEqual({
+			kind: 'provider_error', status: 502, errorType: null,
+			message: 'Inference request failed with status 502. Response: Inference provider did not return a streaming response body.',
+		});
+	} finally { h.close(); }
 });
 
 describe('routing across provider attempts', () => {
@@ -331,6 +345,40 @@ describe('routing across provider attempts', () => {
 			]);
 			expect(h.events('provider_tool_call_dropped')).toEqual([expect.objectContaining({ retrying: true })]);
 			expect(h.runtime.state.storage.sql.exec("SELECT id FROM inference_requests WHERE purpose = 'loop'").toArray()).toHaveLength(1);
+			const log = new AgentLogStore(h.runtime.state.storage);
+			const request = log.request(h.runtime.state.storage.sql.exec("SELECT id FROM inference_requests WHERE purpose = 'loop'").one().id);
+			expect(request.attempts[2]?.outcome).toMatchObject({
+				kind: 'dropped_invalid_output', rejectedResponse: { kind: 'stream', text: expect.stringContaining('malformed'), truncated: false },
+			});
+			expect(request.attempts[4]?.outcome).toMatchObject({
+				kind: 'provider_error', rejectedResponse: { kind: 'excerpt', text: 'Invalid request', truncated: true },
+			});
+		} finally { h.close(); }
+	});
+
+	it('reconstructs the reply cut off by the output limit from explicit fields', async () => {
+		const h = await harness(() => loopSuccess());
+		const bot = { id: 'bot', text, toolSettings: {}, tickSettings: { maxToolCallsPerTick: 1 } };
+		Object.assign(h.runtime, {
+			recordInferenceAttribution: () => undefined,
+			ensureProviderPromptWithinBudget: async () => ({
+				renderContext: testResultContext, allowedPromptTokens: 13_500, promptTokens: 100,
+				requestMessages: messages, providerTools: toolDefinitionsForProviderRound(text),
+			}),
+			consumeProviderResponse: async () => ({
+				content: 'Rejected words', reasoning: '', reasoningDetails: [{ ownerData: 'other-owner' }],
+				toolCalls: [{ id: 'original', type: 'function', function: { name: 'read_note', arguments: '{"id":', headers: 'secret-header' } }],
+				rawResponse: 'secret-raw-metadata', apiKey: 'credential-secret', finish: { kind: 'output_limit', finishReason: 'length' },
+			}),
+		});
+		try {
+			const result = await h.run(() => h.runtime.runProviderLoop(bot, settings, 'run', [], { mode: 'normal', signal: h.controller.signal }));
+			expect(runtimeErrorCause(result)).toMatchObject({ kind: 'provider_output_limit' });
+			const log = new AgentLogStore(h.runtime.state.storage);
+			const request = log.request(h.runtime.state.storage.sql.exec("SELECT id FROM inference_requests WHERE purpose = 'loop'").one().id);
+			const outcome = request.attempts[0]?.outcome;
+			expect(outcome).toMatchObject({ kind: 'validation', rejectedResponse: { kind: 'stream', truncated: true, text: expect.stringContaining('Rejected words') } });
+			expect(JSON.stringify(outcome)).not.toMatch(/other-owner|secret-header|secret-raw-metadata|credential-secret/);
 		} finally { h.close(); }
 	});
 
@@ -340,6 +388,10 @@ describe('routing across provider attempts', () => {
 		try {
 			expect(await h.loop(routing)).toMatchObject({ content: 'Recovered.' });
 			expect(h.dispatches).toEqual([{ at: 0, provider: routing }, { at: 0, provider: { ...routing, ignore: ['Baidu'] } }]);
+			const log = new AgentLogStore(h.runtime.state.storage);
+			const attempts = log.request(log.byEvent('run', 1)!.id).attempts;
+			expect(attempts[0]?.outcome).toMatchObject({ rejectedResponse: { kind: 'excerpt', truncated: true, text: expect.stringContaining('Provider returned error') } });
+			expect(attempts[1]?.outcome).toBeNull();
 		} finally { h.close(); }
 	});
 });
@@ -352,6 +404,9 @@ describe('watchdog with live dispatch progress', () => {
 			await vi.advanceTimersByTimeAsync(4 * providerRequestTimeoutMs + 120_000);
 			expect(await pending).toMatchObject({ content: 'Recovered.' });
 			expect(h.dispatches.map(attempt => attempt.at)).toEqual([0, 63_000, 132_000, 219_000, 360_000]);
+			const log = new AgentLogStore(h.runtime.state.storage);
+			expect(log.request(log.byEvent('run', 1)!.id).attempts.slice(0, 4).map(attempt => attempt.outcome))
+				.toEqual(Array.from({ length: 4 }, () => ({ kind: 'timeout' })));
 			expect(h.runtime.activeRunId).toBe('run');
 			expect(h.events('provider_request')).toHaveLength(1);
 			expect(h.events('tick_failed')).toEqual([]);
@@ -365,7 +420,7 @@ describe('watchdog with live dispatch progress', () => {
 			return new Response(new ReadableStream({
 				start(stream) {
 					setTimeout(() => {
-						stream.enqueue(new TextEncoder().encode(JSON.stringify(compactReply(attempt === 4))));
+						stream.enqueue(new TextEncoder().encode(JSON.stringify(attempt === 4 ? compactReply(true) : { choices: [{ message: { content: 'Rejected repair marker' } }] })));
 						stream.close();
 					}, 50_000);
 				},
@@ -377,6 +432,12 @@ describe('watchdog with live dispatch progress', () => {
 			await vi.advanceTimersByTimeAsync(400_000);
 			expect(await pending).toMatchObject({ content: 'Recovered.' });
 			expect(h.dispatches.map(attempt => attempt.at)).toEqual([0, 100_000, 200_000, 300_000]);
+			const log = new AgentLogStore(h.runtime.state.storage);
+			const attempts = log.request(log.byEvent('run', 1)!.id).attempts;
+			expect(attempts[0]?.outcome).toMatchObject({ rejectedResponse: {
+				kind: 'body', truncated: false, text: expect.stringContaining('Rejected repair marker'),
+			} });
+			expect(attempts[3]?.outcome).toMatchObject({ kind: 'success' });
 			expect(h.events('provider_request')).toHaveLength(1);
 			expect(h.events('tick_failed')).toEqual([]);
 			expect(h.alarmErrors).toEqual([]);

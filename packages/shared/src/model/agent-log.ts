@@ -43,7 +43,8 @@ export type AgentLogFailure =
 	| { kind: 'validation'; issue: string | null; message: string }
 	| { kind: 'interrupted'; response?: string }
 	| { kind: 'timeout' };
-export type AgentLogAttemptOutcome = AgentLogFailure | { kind: 'success'; response: string };
+export type AgentLogRejectedResponse = { kind: 'body' | 'excerpt' | 'stream'; text: string; truncated: boolean };
+export type AgentLogAttemptOutcome = (AgentLogFailure & { rejectedResponse?: AgentLogRejectedResponse }) | { kind: 'success'; response: string };
 export type AgentLogAttempt = {
 	id: number;
 	startedAt: string;

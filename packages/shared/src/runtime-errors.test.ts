@@ -59,7 +59,7 @@ describe('output limit runtime errors', () => {
 
 	it('tells the owner which setting to raise', () => {
 		expect(isRuntimeErrorCause(cause)).toBe(true);
-		expect(ownerFacingRuntimeErrorMessage(cause)).toBe('The model reached the limit of 5000 generated tokens per request before it finished its reply (length/MAX_TOKENS). The Bickr app paused this participant. Raise "Max generated tokens per request", or lower the reasoning effort, and then resume it.');
+		expect(ownerFacingRuntimeErrorMessage(cause)).toBe('The model reached the limit of 5000 generated tokens per request before it finished its reply (length/MAX_TOKENS). Bickr requested a pause. Check the participant’s status. Raise "Max generated tokens per request", or lower the reasoning effort. If paused, resume it after changing the settings.');
 	});
 
 	it('reports the discarded reply to the participant', () => {
@@ -73,6 +73,14 @@ describe('output limit runtime errors', () => {
 		expect(ownerFacingRuntimeErrorMessage(cause)).toBe(message);
 		expect(ownerFacingRuntimeErrorMessage({ kind: 'provider_compaction_request', cause })).toBe(message);
 		expect(botFacingRuntimeErrorMessage(cause)).toBe('Context compaction ran out of output budget (length/MAX_TOKENS).');
+	});
+
+	it('reports a requested pause in both reduction notices and omits it from the stored diagnostic', () => {
+		const cause = { kind: 'persistent_compaction_reduction_failure', attempts: 4, pauseRequested: true } satisfies RuntimeErrorCause;
+		const requested = 'Bickr requested a pause. Check the participant’s status.';
+		expect(ownerFacingRuntimeErrorMessage(cause)).toContain(requested);
+		expect(ownerFacingRuntimeErrorMessage({ kind: 'provider_compaction_request', fallback: 'failed', cause })).toContain(requested);
+		expect(botFacingRuntimeErrorMessage(cause)).toBe('Context compaction did not produce a shorter summary after 4 attempts.');
 	});
 
 	it('uses the actual cause after a compaction request fails', () => {

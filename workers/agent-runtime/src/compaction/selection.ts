@@ -35,9 +35,8 @@ export type CompactionRowSelection<Row extends CompactionMessageRow = Compaction
 	overBudgetFallback: boolean;
 };
 
-export type CompactionSelectionOptions<Row extends CompactionMessageRow = CompactionMessageRow> = {
+type CompactionSelectionOptions<Row extends CompactionMessageRow = CompactionMessageRow> = {
 	canIncludeRows?: (rows: readonly Row[]) => boolean;
-	requireMinimumSelectedTokens?: boolean;
 };
 
 const compactionOverBudgetFallbackMinSelectedTokens = 1_000;
@@ -87,7 +86,7 @@ export function compactionRowSelectionForEstimatedBudget<Row extends CompactionM
 		selectedTokens = nextTokens;
 	}
 	return {
-		rows: options.requireMinimumSelectedTokens && selectedTokens < compactionOverBudgetFallbackMinSelectedTokens ? [] : rowsOf(selected),
+		rows: rowsOf(selected),
 		overBudgetFallback: false,
 	};
 }

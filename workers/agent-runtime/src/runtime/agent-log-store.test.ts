@@ -9,6 +9,7 @@ import { resultHandleKey } from './result-handles';
 import { withRunExecution, settleOutsideExecution } from './execution-scope';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { agentLogAuthor, type AgentLogSource, type BotLoopMessageOrigin } from '@bickr/shared/model';
+import { readLogAttemptOutcome } from './agent-log-codecs';
 import { AgentLogStore, agentLogFailure, agentLogDeltaDepthLimit } from './agent-log-store';
 import { RuntimeMessageStore } from './message-store';
 import { RuntimeEventsStore } from './events';
@@ -28,6 +29,46 @@ function request(eventSeq = 1) { return store.begin({ runId: 'run', eventSeq, pu
 function append() { return messages.appendLoopMessage(testResultContext, 'run', { role: 'assistant', content: 'Reply' }, 'provider_response', 'complete', { streamSeq: 1 }); }
 
 describe('agent log storage', () => {
+	it('projects a bounded rejected body only through the owner’s attempt detail', async () => {
+		const id = request();
+		const failure = {
+			kind: 'validation' as const, issue: 'shorter', message: 'The summary was too long.',
+			credential: 'fixture-key', ownerData: 'other-owner-data',
+			rejectedResponse: { kind: 'body' as const, text: 'x'.repeat(63_999) + '😀tail', truncated: false,
+				headers: { authorization: 'fixture-header' }, ownerData: 'other-owner-data' },
+		};
+		const rejected = store.startAttempt(id, '{}');
+		store.settle(rejected, failure);
+		store.settle(store.startAttempt(id, '{}'), { kind: 'success', response: 'Reply' });
+		store.finish(id, 'succeeded');
+		append();
+		const sessionId = store.startSession('run', { kind: 'admission' });
+		store.settleSession(sessionId, { kind: 'failed', error: failure });
+
+		const env = { BICKR_D1: { prepare: () => ({ bind: () => ({ first: async () => ({ ownerUserId: 'owner' }) }) }) } };
+		const runtime = Object.assign(Object.create(BotRuntime.prototype), { state: { storage }, agentLogs: store, env });
+		const url = new URL(`https://internal/bots/participant/requests/${id}`);
+		const read = (userId: string) => runtime.handleRuntimeReadRequest(new Request(url, { headers: { 'x-bickr-user-id': userId } }), url, 'participant');
+		await expect(read('other-owner')).rejects.toMatchObject({ status: 403 });
+		const detail = (await (await read('owner')).json()).data.request;
+		expect(detail.attempts[0].outcome).toEqual({ kind: 'validation', issue: 'shorter', message: failure.message,
+			rejectedResponse: { kind: 'body', text: 'x'.repeat(63_999), truncated: true } });
+		expect(detail.attempts[1].outcome).toEqual({ kind: 'success', response: 'Reply' });
+		expect(JSON.stringify(detail)).not.toMatch(/fixture-key|fixture-header|other-owner-data/);
+		expect(readLogAttemptOutcome(JSON.stringify(failure))).toEqual(detail.attempts[0].outcome);
+		const sql = vi.spyOn(storage.sql, 'exec');
+		expect(store.summary(id)).toEqual({ count: 2, failures: [{ attemptId: rejected,
+			outcome: { kind: 'validation', issue: 'shorter', message: failure.message },
+		}] });
+		expect(sql.mock.calls.some(([query]) => query.includes('inference_body_chunks'))).toBe(false);
+		expect(JSON.stringify(store.entries([], null))).not.toContain('rejectedResponse');
+		expect(store.session(sessionId).outcome).toEqual({ kind: 'failed', error: {
+			kind: 'validation', issue: 'shorter', message: failure.message,
+		} });
+		store.clear();
+		expect(storage.sql.exec("SELECT text FROM inference_body_chunks WHERE kind = 'outcome'").toArray()).toEqual([]);
+	});
+
 	it('stores the exact outgoing body before fetch resolves and returns partial text through the endpoint', async () => {
 		let release!: () => void;
 		const gate = new Promise<void>(resolve => { release = resolve; });
@@ -175,7 +216,9 @@ describe('agent log storage', () => {
 		for (let seq = 1; seq <= 4; seq++) {
 			const id = store.begin({ runId: 'run', eventSeq: seq, purpose: 'loop', createdAt: old }); ids.push(id);
 			const attempt = store.startAttempt(id, 'A'.repeat(500) + seq);
-			store.settle(attempt, { kind: 'success', response: 'Reply' }); store.finish(id, 'succeeded');
+			store.settle(attempt, { kind: 'validation', issue: null, message: 'Failed',
+				rejectedResponse: { kind: 'body', text: `rejected page ${seq}`, truncated: false } });
+			store.finish(id, 'failed');
 			const row = messages.appendLoopMessage(testResultContext, 'run', { role: 'assistant', content: 'Reply' }, 'provider_response', 'complete', { streamSeq: seq });
 			storage.sql.exec('UPDATE loop_messages SET created_at = ? WHERE seq = ?', old, row.seq);
 			if (seq < 4) {
@@ -185,7 +228,10 @@ describe('agent log storage', () => {
 		}
 		store.prune(messages, new Date('2026-10-24'));
 		expect(() => store.request(ids[0]!)).toThrow('not retained');
-		for (const id of ids.slice(1)) expect(store.request(id).attempts[0]?.body).toMatch(/^A{500}[234]$/);
+		for (const id of ids.slice(1)) expect(store.request(id).attempts[0]).toMatchObject({
+			body: expect.stringMatching(/^A{500}[234]$/), outcome: { rejectedResponse: { text: expect.stringMatching(/^rejected page [234]$/) } },
+		});
+		expect(storage.sql.exec("SELECT text FROM inference_body_chunks WHERE kind = 'outcome' AND text LIKE '%rejected page 1%'").toArray()).toEqual([]);
 		const result = messages.pruneExpiredLoopMessages({ now: new Date('2026-10-24') });
 		expect(result.deletedMessages).toBe(1);
 	});
@@ -261,7 +307,10 @@ describe('agent log storage', () => {
 
 	it('uses explicit null anchors for the newest page and prunes null-anchored failures', () => {
 		const requestId = request();
-		store.settle(store.startAttempt(requestId, '{}'), { kind: 'timeout' });
+		const attempt = store.startAttempt(requestId, '{}');
+		store.settle(attempt, { kind: 'provider_error', status: 502, errorType: null, message: 'Failed',
+			rejectedResponse: { kind: 'excerpt', text: 'failed upstream', truncated: false } });
+		expect(store.request(requestId).attempts[0]?.outcome).toMatchObject({ rejectedResponse: { kind: 'excerpt', truncated: true } });
 		store.finish(requestId, 'failed');
 		const sessionId = store.startSession('run', { kind: 'admission' });
 		store.settleSession(sessionId, { kind: 'failed', error: { kind: 'timeout' } });
@@ -274,6 +323,7 @@ describe('agent log storage', () => {
 
 		store.prune(messages, new Date('2026-10-24'));
 		expect(() => store.request(requestId)).toThrow('not retained');
+		expect(storage.sql.exec('SELECT text FROM inference_body_chunks WHERE attempt_id = ?', attempt).toArray()).toEqual([]);
 		expect(store.session(sessionId).outcome.kind).toBe('failed');
 		store.prune(messages, new Date('2026-11-10'));
 		expect(() => store.session(sessionId)).toThrow('not retained');
@@ -464,7 +514,7 @@ describe('agent log storage', () => {
 		expect(store.session(sessionId).outcome).toMatchObject({ kind: 'failed', error: { issue: 'compaction_history_changed' } });
 	});
 
-	it.each(['admission', 'threshold', 'manual', 'legacy_forced', 'manual with successes', 'admission after output limit'] as const)(
+	it.each(['admission', 'manual', 'legacy_forced', 'manual with successes', 'admission after output limit'] as const)(
 		'limits discarded requests across independent groups in %s', async trigger => {
 			const onlyInvalidated = trigger !== 'manual with successes';
 			const outputLimited = trigger === 'admission after output limit';
@@ -513,9 +563,7 @@ describe('agent log storage', () => {
 			const cost = trigger === 'legacy_forced' ? { providerCalls: 0, promptTokens: 0, completionTokens: 0, totalTokens: 0, usageMissingCalls: 0 } : undefined;
 			const result = trigger === 'admission' || outputLimited
 				? runtime.ensureProviderPromptWithinBudget(bot, settings, 'outer', signal, [])
-				: trigger === 'threshold'
-					? runtime.compactIfNeeded(bot, settings, 'outer', signal)
-					: runtime.compactLoopMessageRowsInBatches(testResultContext, bot, settings, 'outer', signal, messages.activeLoopMessageRows(), cost ? 'auto' : 'manual', {}, cost);
+				: runtime.compactLoopMessageRowsInBatches(testResultContext, bot, settings, 'outer', signal, messages.activeLoopMessageRows(), cost ? 'auto' : 'manual', {}, cost);
 			if (outputLimited) {
 				await expect(result).rejects.toMatchObject({ kind: 'prompt_context_compaction_limit', attempts: 3 });
 				expect(callProviderForCompaction).toHaveBeenCalledTimes(3);

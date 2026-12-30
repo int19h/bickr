@@ -333,40 +333,6 @@ describe("Compaction", () => {
 			expect(selected.requestOverBudget).toBe(false);
 		});
 
-		it("does not auto-compact a tiny complete provider history", () => {
-			const rows = [
-				loopMessageRowForMessage(1, { role: "assistant", content: "I remember a short summary." }, "compaction"),
-			];
-			const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction, env: testEnv,
-				activeLoopMessageRows: () => rows,
-				textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
-			});
-			const compactionRowSelectionForEstimatedBudget = (BotRuntime.prototype as unknown as {
-				compactionRowSelectionForEstimatedBudget: (
-					_context: typeof testResultContext, bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
-					settings: { model: string; baseUrl: string },
-					rows: unknown[],
-					providerTools?: ProviderToolDefinition[],
-					mode?: "structured_output" | "tool_call" | "tool_call_cache_friendly",
-					contextWindowTokens?: number,
-					options?: { requireMinimumSelectedTokens: boolean },
-				) => { rows: Array<{ seq: number }>; requestOverBudget: boolean };
-			}).compactionRowSelectionForEstimatedBudget.bind(runtime, testResultContext);
-
-			const selected = compactionRowSelectionForEstimatedBudget(
-				fakeBotDocument({ contextWindowTokens: 20_000 }),
-				{ model: "test-model", baseUrl: "https://openrouter.ai/api/v1" },
-				rows,
-				toolDefinitionsForProviderRound(englishInstructions),
-				"tool_call_cache_friendly",
-				undefined,
-				{ requireMinimumSelectedTokens: true },
-			);
-
-			expect(selected.rows).toEqual([]);
-			expect(selected.requestOverBudget).toBe(false);
-		});
-
 		it("excludes a prefix group that would leave too little compaction output budget", () => {
 			const text = (char: string, length: number) => char.repeat(length);
 			const calibration = { tokensPerCharacter: 0.325, sampleCount: 50 };
@@ -1656,59 +1622,6 @@ describe("Compaction", () => {
 			} finally {
 				vi.stubGlobal("fetch", originalFetch);
 			}
-		});
-
-		it("uses the computed next compaction point for soft compaction", async () => {
-			const row = loopMessageRowForTest(1, "run-threshold", "Old context.");
-			const compactLoopMessageRows = vi.fn();
-			const bot = fakeBotDocument({ contextWindowTokens: 16_000 });
-			const calibration = { tokensPerCharacter: 0.25, sampleCount: 0 };
-			const expectedLimits = providerCompactionSummaryLimitsForChat(
-				bot,
-				[{ role: "assistant", content: "Old context." }],
-				calibration,
-			);
-			let promptTokens = expectedLimits.nextCompactionTokens;
-			const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub, runStorageTransactionSync: protocolStorageTransaction, activeLoopMessageRows: () => [], env: testEnv,
-				activeProviderRequestMessages: () => [{ role: "system", content: "System." }, { role: "assistant", content: "Old context." }],
-				currentCompactionContextEstimate: () => ({ totalTokens: 4, rowTokens: 4, rows: [{ row, contextTokens: 4 }], contextMessagesBySeq: new Map([[row.seq, JSON.parse(row.message_json)]]), calibration }),
-				compactionRowSelectionForEstimatedBudget: () => ({ rows: [row], omitServerToolItems: false, requestOverBudget: false }),
-				compactLoopMessageRows,
-				estimateProviderPromptTokens: () => providerPromptEstimateForTokens(promptTokens),
-			});
-			const compactIfNeeded = (BotRuntime.prototype as unknown as {
-				compactIfNeeded: (
-					bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
-					settings: Record<string, unknown>,
-					runId: string,
-					signal: AbortSignal,
-					enlargement: { remaining: number },
-				) => Promise<void>;
-			}).compactIfNeeded.bind(runtime);
-
-			const enlargement = { remaining: 3 };
-			await compactIfNeeded(bot, { text: englishInstructions }, "run-threshold", new AbortController().signal, enlargement);
-			expect(compactLoopMessageRows).not.toHaveBeenCalled();
-
-			promptTokens = expectedLimits.nextCompactionTokens + 1;
-			await compactIfNeeded(bot, { text: englishInstructions }, "run-threshold", new AbortController().signal, enlargement);
-			expect(compactLoopMessageRows).toHaveBeenCalledWith(
-				expect.objectContaining({ text: expect.anything(), time: expect.anything(), handles: expect.anything() }),
-				expect.anything(),
-				expect.anything(),
-				"run-threshold",
-				expect.any(AbortSignal),
-				[row],
-				"auto",
-				expect.objectContaining({
-					estimatedContextTokens: 4,
-					estimatedPromptTokens: expectedLimits.nextCompactionTokens + 1,
-					threshold: expectedLimits.nextCompactionTokens,
-				}),
-				undefined,
-				{ startedRequests: 0, invalidatedRequests: 0 },
-				enlargement,
-			);
 		});
 
 		it("hydrates only the newest dangling comment reference after compaction", async () => {

@@ -148,7 +148,6 @@ function deferredHarness(): DeferredHarness {
 			});
 			return { logOffCalled: true, spotlightMutationCount: 0, toolCallCount: 0 };
 		},
-		compactIfNeeded: async () => {},
 		currentIterationStartedSinceLastLogOff: () => true,
 		exportRecentProviderUsage: async () => {},
 		pruneRuntimeStorageAfterTick: (): RuntimeStorageRetentionResult => ({

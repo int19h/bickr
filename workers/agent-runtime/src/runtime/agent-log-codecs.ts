@@ -1,4 +1,6 @@
 import type { AgentLogAuthor, AgentLogAttemptOutcome, AgentLogCompactionOutcome, AgentLogCompactionTrigger, AgentLogFailure, AgentLogPartialResponse, AgentLogReasoningPart, AgentLogReasoningDetail, AgentLogStreamDelta } from '@bickr/shared/model';
+import { providerFailureRawResponseMaxCharacters } from '../constants';
+import { unicodeSafeSlice } from '../provider/sanitize';
 import { RepositoryError } from '@bickr/shared/repository';
 
 function invalid(): never {
@@ -37,7 +39,15 @@ export function logFailure(value: unknown): AgentLogFailure {
 
 export function logAttemptOutcome(value: unknown): AgentLogAttemptOutcome {
 	const item = record(value);
-	return item.kind === 'success' ? { kind: 'success', response: text(item.response) } : logFailure(item);
+	if (item.kind === 'success') return { kind: 'success', response: text(item.response) };
+	const failure = logFailure(item);
+	if (item.rejectedResponse === undefined || failure.kind === 'interrupted') return failure;
+	const rejected = record(item.rejectedResponse);
+	const kind = rejected.kind;
+	if (kind !== 'body' && kind !== 'excerpt' && kind !== 'stream') return invalid();
+	const answer = text(rejected.text);
+	const limited = unicodeSafeSlice(answer, providerFailureRawResponseMaxCharacters);
+	return limited ? { ...failure, rejectedResponse: { kind, text: limited, truncated: kind === 'excerpt' || rejected.truncated === true || limited.length < answer.length } } : failure;
 }
 
 export function logAttemptKind(value: unknown): AgentLogAttemptOutcome['kind'] {
@@ -70,6 +80,10 @@ function readOutcome<T>(decode: () => T, fallback: T): T {
 
 export function readLogAttemptOutcome(value: string): AgentLogAttemptOutcome {
 	return readOutcome(() => logAttemptOutcome(storedLogValue(value)), { kind: 'unknown' });
+}
+
+export function readLogFailure(value: string): AgentLogFailure {
+	return readOutcome<AgentLogFailure>(() => logFailure(storedLogValue(value)), { kind: 'unknown' });
 }
 
 export function readLogAttemptKind(value: string): AgentLogAttemptOutcome['kind'] {
