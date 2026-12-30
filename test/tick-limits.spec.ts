@@ -1219,10 +1219,15 @@ describe("Tick limits and recovery", () => {
 		const staged: unknown[] = [];
 		const usageRecorded: unknown[] = [];
 		const loopMemory = testLoopMessageMemory([{ role: "user", content: "Act." }]);
-		const callProvider = vi.fn(async (..._args: unknown[]) => ({
-			...reply,
-			finish: { kind: "output_limit" as const, finishReason: "length", nativeFinishReason: "MAX_TOKENS" },
-		}));
+		const callProvider = vi.fn(async (...args: unknown[]) => {
+			const log = runtime.agentLogStore();
+			const requestId = log.begin({ runId: args[3] as string, eventSeq: args[4] as number, purpose: "loop" });
+			log.startAttempt(requestId, "{}");
+			return {
+				...reply,
+				finish: { kind: "output_limit" as const, finishReason: "length", nativeFinishReason: "MAX_TOKENS" },
+			};
+		});
 		const executeTool = vi.fn();
 		const runtime = withTestRunLiveness(Object.assign(Object.create(BotRuntime.prototype), {
 			agentLogStore(this: ThisParameterType<typeof agentLogStoreStub>) {

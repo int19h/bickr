@@ -1,3 +1,4 @@
+import type { CompactionFallback } from "@bickr/shared/compaction-fallback";
 import {
 	isCompactionReasoningResolution,
 	type CompactionReasoningDecisionProvenance,
@@ -45,6 +46,7 @@ export type InferenceFieldControl =
 	| { control: "text"; placeholderKind: "url" | "model" | "free" }
 	| { control: "number"; domain: NumericInferenceFieldDomain; step: number }
 	| { control: "json" }
+	| { control: "fallback" }
 	| { control: "boolean" }
 	| { control: "enum"; options: readonly InferenceEnumOption[] };
 
@@ -101,6 +103,7 @@ export function inferenceFieldControl(field: InferenceConfigurationField): Infer
 		case "imageModel": return { control: "text", placeholderKind: "model" };
 		case "imageAspectRatio":
 		case "imageSize": return { control: "text", placeholderKind: "free" };
+		case "compactionFallback": return { control: "fallback" };
 		case "providerRouting":
 		case "imageProviderRouting": return { control: "json" };
 		case "supportsPrefill": return { control: "boolean" };
@@ -135,7 +138,7 @@ export function draftFromOverride<K extends InferenceConfigurationField>(
 
 export function draftMapFromFields(fields: RedactedInferenceFieldDtoMap): InferenceFieldDraftMap {
 	return Object.fromEntries(
-		inferenceEditorFields.map((field) => [field, draftFromOverride(field, fields[field].override)]),
+		inferenceEditorFields.map((field) => [field, draftFromOverride(field, fields[field]?.override ?? { kind: "inherit" })]),
 	) as InferenceFieldDraftMap;
 }
 
@@ -175,6 +178,13 @@ function parsedFieldValue(
 				return { ok: false, message: `${label} must be between ${min} and ${max}.` };
 			}
 			return value(parsed);
+		}
+		case "fallback": {
+			const fallback = JSON.parse(trimmed) as CompactionFallback;
+			if (fallback.kind === "configuration" && !fallback.configurationId) {
+				return { ok: false, message: "Choose another custom configuration you own." };
+			}
+			return value(fallback);
 		}
 		case "json": {
 			if (!trimmed) return { ok: false, message: `${label} needs JSON or an inherited state.` };
@@ -231,6 +241,7 @@ function enumRequestValue(field: InferenceConfigurationField, option: string): u
 export function fieldValueText(field: InferenceConfigurationField, fieldValue: unknown): string {
 	const control = inferenceFieldControl(field);
 	switch (control.control) {
+		case "fallback":
 		case "json": return JSON.stringify(fieldValue, null, 2);
 		case "boolean": return fieldValue === true ? "true" : "false";
 		case "enum": return enumOptionValue(field, fieldValue);
@@ -276,7 +287,7 @@ export function overridePatchFromDrafts(
 	const patch: Record<string, unknown> = {};
 	for (const field of inferenceEditorFields) {
 		const draft = drafts[field];
-		if (sameDraft(draft, draftFromOverride(field, fields[field].override))) continue;
+		if (!fields[field] || sameDraft(draft, draftFromOverride(field, fields[field].override))) continue;
 		const parsed = overrideFromDraft(field, draft, labels[field]);
 		if (!parsed.ok) return parsed;
 		patch[field] = parsed.update;
@@ -292,7 +303,7 @@ export function sameDraft(left: InferenceFieldDraft, right: InferenceFieldDraft)
 }
 
 export function draftsChanged(drafts: InferenceFieldDraftMap, fields: RedactedInferenceFieldDtoMap): boolean {
-	return inferenceEditorFields.some((field) => !sameDraft(drafts[field], draftFromOverride(field, fields[field].override)));
+	return inferenceEditorFields.some((field) => fields[field] && !sameDraft(drafts[field], draftFromOverride(field, fields[field].override)));
 }
 
 /**
@@ -634,8 +645,8 @@ export const inferenceFieldGroups = [
 	{
 		key: "compaction",
 		title: "Compaction inference",
-		description: "Set how Bickr asks for a summary. Set the token budgets in the participant editor.",
-		fields: ["compactionReasoning", "compactionMode"],
+		description: "Set how Bickr asks for a summary. The participant editor controls the usual model’s token budgets.",
+		fields: ["compactionReasoning", "compactionMode", "compactionFallback"],
 	},
 	{
 		key: "image",
@@ -672,6 +683,7 @@ export const inferenceFieldLabels: Record<InferenceConfigurationField, string> =
 	providerRouting: "Provider routing",
 	reasoning: "Reasoning",
 	compactionReasoning: "Compaction reasoning",
+	compactionFallback: "Fallback for summaries",
 	toolCalls: "Tool calls",
 	compactionMode: "Compaction request mode",
 	promptCacheMode: "Prompt cache",

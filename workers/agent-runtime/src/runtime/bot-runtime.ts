@@ -1,3 +1,6 @@
+import { compactionFallbackLimits } from '@bickr/shared/compaction-fallback';
+import { compactionFailureClass, fallbackDispatchAvailable, quotedCompactionHistory, type FallbackDispatchBudget } from '../compaction/fallback';
+import { CompactionFallbackFailure } from '../errors';
 import { guardRuntimeD1, guardRuntimeKV, type RuntimeDataBindings } from './guarded-storage';
 import { readCommentSnapshots } from './read-comment-snapshots';
 import { retainedPostWrites } from './retained-post-writes';
@@ -84,7 +87,7 @@ import {
 	canonicalTranslationInference,
 	translationToolCallStrategy,
 } from '@bickr/shared/inference-configuration-consumers';
-import { inferenceGraphReadVersion } from '@bickr/shared/inference-configuration-repository';
+import { inferenceGraphReadVersion, InferenceGraphRepositoryError } from '@bickr/shared/inference-configuration-repository';
 import { ExclusiveOperationQueue } from '@bickr/shared/exclusive-operation-queue';
 import { json } from '@bickr/shared/http';
 import { formatCommentRef, formatThreadRef, parseThreadRef, parseCommentRef, parseObjectRef } from '@bickr/shared/ids';
@@ -461,6 +464,7 @@ import {
 	providerParallelToolCalls,
 	providerRailroadNoToolMaxAttempts,
 	providerPromptCompactionMaxAttempts,
+	providerPromptCompactionMaxStalls,
 	providerTranslationMaxCompletionTokens,
 	providerTranslationToolName,
 	providerStructuredOutputRepairAttempts,
@@ -989,6 +993,15 @@ function compactionReasoningDiagnostic(
 	};
 }
 
+function compactionLimitEventFields(limits: ProviderCompactionSummaryLimits, inputTokens = limits.compactionInputTokens) {
+	return {
+		compactionMinCharacters: limits.minLength, compactionMaxCharacters: limits.maxLength,
+		compactionMaxCompletionTokens: limits.maxCompletionTokens, compactionInputTokens: inputTokens,
+		compactionRequestOverheadTokens: limits.compactionRequestOverheadTokens,
+		anticipatedSummaryTokens: limits.anticipatedSummaryTokens, nextCompactionTokens: limits.nextCompactionTokens,
+	};
+}
+
 function failedCompactionReasoningDiagnostic(error: unknown): CompactionReasoningDiagnostic | null {
 	return error instanceof ProviderCompactionRequestError || error instanceof PersistentCompactionReductionFailureError
 		? error.compactionReasoning
@@ -1445,6 +1458,7 @@ function loopMessageContributesToCompactionProviderInput(row: LoopMessageRow): b
 export function runFailurePause(
 	error: unknown,
 ): { reason: 'persistent_non_reducing_compaction'; attempts: number } | { reason: 'output_limit'; maxCompletionTokens: number } | null {
+	if (error instanceof CompactionFallbackFailure) return runFailurePause(error.originalError);
 	if (error instanceof PersistentCompactionReductionFailureError) return { reason: 'persistent_non_reducing_compaction', attempts: error.attempts };
 	if (error instanceof ProviderOutputLimitError) return { reason: 'output_limit', maxCompletionTokens: error.maxCompletionTokens };
 	return null;
@@ -2034,9 +2048,28 @@ function sameCompactionHistory(previous: readonly LoopMessageRow[], current: rea
 // Count discarded provider results across all batches in one operation.
 const maxInvalidatedCompactionRequests = 3;
 type CompactionOperationBudget = { startedRequests: number; invalidatedRequests: number };
-// Allow as many enlargements as there are compactions in one admission check.
-const maxCompactionEnlargements = providerPromptCompactionMaxAttempts;
-type CompactionEnlargementAllowance = { remaining: number };
+const maxCompactionEnlargements = 3;
+type CompactionFallbackTarget = {
+	settings: LocalizedProviderSettings;
+	reasoning: CompactionAttemptReasoningState;
+	contextWindowTokens: number;
+	maxOutputTokens: number;
+};
+type CompactionFallbackResolution =
+	| { kind: 'off' }
+	| { kind: 'unavailable'; afterSwitch?: 'failed' | 'unavailable' }
+	| { kind: 'ready'; target: CompactionFallbackTarget };
+type CompactionEnlargementAllowance = {
+	remaining: number;
+	fallback?: Promise<CompactionFallbackResolution>;
+	fallbackBudget?: FallbackDispatchBudget;
+};
+type CompactionResponse = Pick<ProviderResponse, 'usage' | 'responseId' | 'responseModel' | 'responseProviderName' | 'requestBody' | 'rawResponse' | 'inferenceAttribution' | 'inferenceAttemptId'> & {
+	compactionReasoning: CompactionAttemptReasoningState;
+	content: string;
+};
+type CompactionDispatch = { onDispatch: () => void } | { tryFallback: (failure: unknown) => Promise<CompactionResponse | undefined> };
+
 type CompactionInputBoundary = { seenThroughSeq: number };
 function compactionOperationBudget(): CompactionOperationBudget {
 	return { startedRequests: 0, invalidatedRequests: 0 };
@@ -3367,6 +3400,10 @@ export class BotRuntime {
 			const pause = stopped ? null : runFailurePause(error);
 			let cause = runtimeErrorCause(error);
 			if (pause && typeof cause !== 'string' && cause.kind === 'persistent_compaction_reduction_failure') cause = { ...cause, pauseRequested: true };
+			if (pause && typeof cause !== 'string' && cause.kind === 'provider_compaction_request' &&
+				typeof cause.cause !== 'string' && cause.cause.kind === 'persistent_compaction_reduction_failure') {
+				cause = { ...cause, cause: { ...cause.cause, pauseRequested: true } };
+			}
 			const message = stopped ? 'This Bickr visit was stopped.' : ownerFacingRuntimeErrorMessage(cause) ?? 'Unexpected Bickr visit error.';
 			const routingFailure = stopped ? undefined : routingConfigurationFailure(cause);
 			// An overload of Bickr's own storage is not the participant's fault:
@@ -5292,19 +5329,17 @@ export class BotRuntime {
 		requestContextWindowTokens?: number,
 		legacyCost?: LegacyHistoryCost,
 		calibration: TextTokenCalibration = { tokensPerCharacter: fallbackTokensPerCharacter, sampleCount: 0 },
-	): Promise<
-		Pick<ProviderResponse, 'usage' | 'responseId' | 'responseModel' | 'responseProviderName' | 'requestBody' | 'rawResponse' | 'inferenceAttribution' | 'inferenceAttemptId'> & {
-			compactionReasoning: CompactionAttemptReasoningState;
-			content: string;
-		}
-	> {
-		const sessionId = await providerRequestSessionId('compaction', messages, bot ? providerBotSessionId(bot.id) : undefined);
+		dispatch?: CompactionDispatch,
+	): Promise<CompactionResponse> {
+		const quoted = dispatch && 'onDispatch' in dispatch;
+		const sessionId = quoted ? undefined : await providerRequestSessionId('compaction', messages, bot ? providerBotSessionId(bot.id) : undefined);
 		const endpoint = providerChatCompletionsUrl(settings.baseUrl);
 		const effectiveProviderTools = providerTools ?? providerCompactionToolsForMode(settings.text, limits, undefined, mode);
 		const routingRetry = new ProviderRoutingRetry(settings.providerRouting);
 		const modelContext = modelContextWindowTokensForModel(settings.model, settingsUseOpenRouter(settings));
+		const reasoning = initialReasoning ?? this.compactionReasoningForSettings(settings);
 		let plan = CompactionAttemptPlan.start({
-			initialReasoning: initialReasoning ?? this.compactionReasoningForSettings(settings),
+			initialReasoning: reasoning,
 			maxProviderAttempts: providerMaxAttempts,
 			maxSchemaRepairAttempts: providerStructuredOutputRepairAttempts,
 		});
@@ -5315,9 +5350,10 @@ export class BotRuntime {
 			} else {
 				this.throwIfStopped(runId, signal);
 			}
+			let retryEvent: BotRuntimeEvent | undefined;
 			if (attemptState.retry) {
 				const retryReason = compactionAttemptRetryReasonEvent(attemptState.retry.reason);
-				this.appendEvent(runId, 'provider_retry', {
+				retryEvent = this.appendEvent(runId, 'provider_retry', {
 					attempt: attemptState.retry.attempt,
 					maxAttempts: attemptState.retry.maxAttempts,
 					delayMs: attemptState.retry.delayMs,
@@ -5357,14 +5393,29 @@ export class BotRuntime {
 				));
 			}
 			const body = stringifyProviderRequest(request);
-			const requestId = this.agentLogStore().begin({ runId, eventSeq: requestSeq, purpose: 'compaction', sessionId: compactionSessionScope.getStore()?.id, createdAt });
-			const attemptId = this.agentLogStore().startAttempt(requestId, body);
-			const inferenceAttribution = bot ? this.recordInferenceAttribution(request, bot, runId, requestSeq, requestContextWindowTokens) : undefined;
+			const recordAttempt = () => {
+				const log = this.agentLogStore();
+				const requestId = log.begin({ runId, eventSeq: requestSeq, purpose: 'compaction', sessionId: compactionSessionScope.getStore()?.id, createdAt });
+				const attemptEvent = retryEvent ?? (!legacyCost && log.latestAttempt(requestId) !== null
+					? this.appendEvent(runId, 'provider_retry', { reason: quoted ? 'Try the summary fallback' : 'Retry compaction' })
+					: undefined);
+				const attemptSeq = attemptEvent?.seq ?? requestSeq;
+				const attemptCreatedAt = attemptEvent?.createdAt ?? createdAt;
+				const attemptId = log.startAttempt(requestId, body, attemptCreatedAt, attemptSeq);
+				const inferenceAttribution = bot ? this.recordInferenceAttribution(request, bot, runId, attemptSeq, requestContextWindowTokens) : undefined;
+				return { requestId, attemptId, attemptSeq, attemptCreatedAt, inferenceAttribution };
+			};
+			let recorded = quoted ? undefined : recordAttempt();
 			try {
 				if (legacyCost) { legacyCost.providerCalls += 1; legacyCost.usageMissingCalls += 1; }
 				const response = await this.fetchProviderCompactionResponse(
-					requestSettings, endpoint, body, signal, limits, mode, this.providerProgressCallback(runId),
+					requestSettings, endpoint, body, signal, limits, mode, () => {
+						if (quoted) dispatch.onDispatch();
+						recorded ??= recordAttempt();
+						this.providerProgressCallback(runId)?.();
+					},
 				);
+				const { requestId, attemptId, attemptSeq, attemptCreatedAt, inferenceAttribution } = recorded!;
 				this.agentLogStore().recordAttribution(attemptId, inferenceAttribution);
 				if (response.usage && legacyCost) {
 					legacyCost.usageMissingCalls -= 1;
@@ -5375,10 +5426,10 @@ export class BotRuntime {
 				if (response.usage) {
 					this.recordProviderTokenCalibrationSample({
 						attempt: attemptState.calibrationAttempt,
-						createdAt,
+						createdAt: attemptCreatedAt,
 						purpose: 'compaction',
 						request,
-						requestSeq,
+						requestSeq: attemptSeq,
 						...(response.responseModel ? { responseModel: response.responseModel } : {}),
 						runId,
 						settings: requestSettings,
@@ -5386,17 +5437,17 @@ export class BotRuntime {
 					});
 				}
 				const publishResponse = () => this.runStorageTransactionSync(() => {
-					this.agentLogStore().settle(attemptId, { kind: 'success', response: response.rawResponse ?? JSON.stringify({ content: response.content }) });
+					this.agentLogStore().settle(attemptId, { kind: 'success', response: response.rawResponse ?? JSON.stringify({ content: response.content }) }, response.responseModel);
 					this.agentLogStore().finish(requestId, 'succeeded');
 				});
 				if (response.usage) {
 					await this.recordProviderUsage({
 						attemptId,
 						contextWindowTokens: requestContextWindowTokens ?? effectiveContextWindowTokensForModel(settings, effectiveTickSettings(bot?.tickSettings).contextWindowTokens),
-						createdAt,
+						createdAt: attemptCreatedAt,
 						providerName: response.responseProviderName,
 						providerResponseId: response.responseId,
-						requestSeq,
+						requestSeq: attemptSeq,
 						responseModel: response.responseModel,
 						runId,
 						settings,
@@ -5414,21 +5465,34 @@ export class BotRuntime {
 					inferenceAttribution,
 				};
 			} catch (error) {
+				if (!recorded) throw error;
+				const { requestId, attemptId, attemptSeq, attemptCreatedAt, inferenceAttribution } = recorded;
 				routingRetry.recordFailure(error, request.model);
 				this.agentLogStore().recordAttribution(attemptId, inferenceAttribution);
-				this.agentLogStore().settle(attemptId, agentLogFailure(error));
-				this.agentLogStore().finish(requestId, 'failed');
-				this.recordProviderTokenCalibrationSampleFromError({
+				const publishFailure = () => this.runStorageTransactionSync(() => {
+					this.agentLogStore().settle(attemptId, agentLogFailure(error));
+					this.agentLogStore().finish(requestId, 'failed');
+				});
+				const failed = !legacyCost ? providerTokenUsageMetadataFromError(error) : null;
+				if (failed?.usage && requestContextWindowTokens !== undefined) {
+					await this.recordProviderUsage({
+						attemptId, contextWindowTokens: requestContextWindowTokens, createdAt: attemptCreatedAt,
+						providerResponseId: failed.responseId, responseModel: failed.responseModel,
+						requestSeq: attemptSeq, runId, settings: requestSettings, usage: failed.usage,
+					}, publishFailure);
+				} else publishFailure();
+				// Failed fallback traffic must not affect calibration for the ordinary model.
+				if (!quoted) this.recordProviderTokenCalibrationSampleFromError({
 					attempt: attemptState.calibrationAttempt,
-					createdAt,
+					createdAt: attemptCreatedAt,
 					error,
 					purpose: 'compaction',
 					request,
-					requestSeq,
+					requestSeq: attemptSeq,
 					runId,
 					settings: requestSettings,
 				});
-				if (error instanceof TickStoppedError || isAbortError(error)) {
+				if (quoted || error instanceof TickStoppedError || error instanceof CompactionHistoryChangedError || isAbortError(error)) {
 					throw error;
 				}
 				if (legacyCost) {
@@ -5454,6 +5518,13 @@ export class BotRuntime {
 					routingRetry,
 				});
 				plan = plan.transition(input);
+				if (dispatch && 'tryFallback' in dispatch) {
+					const kind = compactionFailureClass(error);
+					if (kind === 'provider' || kind === 'summary') {
+						const fallbackResponse = await dispatch.tryFallback(error);
+						if (fallbackResponse) return fallbackResponse;
+					}
+				}
 				if (plan.state.kind === 'terminal') {
 					if (plan.state.terminal === 'paused_persistent_reduction_failure') {
 						throw new PersistentCompactionReductionFailureError(
@@ -6854,7 +6925,13 @@ export class BotRuntime {
 		if (!response.ok) {
 			const bodyText = await readProviderErrorBody(response, signal);
 			const error = providerRequestErrorFromBody(response.status, settings.model, endpoint, bodyText);
-			throw legacyHistoryRateLimit(error) ? new LegacyHistoryRateLimitError(error, legacyHistoryRetryDelay(response.headers, bodyText.text)) : error;
+			const failure = legacyHistoryRateLimit(error) ? new LegacyHistoryRateLimitError(error, legacyHistoryRetryDelay(response.headers, bodyText.text)) : error;
+			if (!bodyText.truncated) {
+				const payload = runtimeRecord(parseJsonValue(bodyText.text));
+				const { type, code } = runtimeRecord(payload.error ?? payload);
+				failure.compactionNativeAccessFields = { type, code };
+			}
+			throw failure;
 		}
 
 		const headerResponseId = openRouterGenerationIdFromHeaders(response.headers);
@@ -6871,13 +6948,19 @@ export class BotRuntime {
 		} catch {
 			throw new ProviderRequestError(502, settings.model, endpoint, 'Provider compaction response was not valid JSON.', { rawResponse });
 		}
-		const choice = payload.choices?.[0];
+		const providerError = payload && providerErrorFromEnvelope(payload, response.status);
+		if (providerError) {
+			const { type, code } = runtimeRecord(payload.error);
+			providerError.compactionNativeAccessFields = { type, code };
+			throw providerError;
+		}
+		const choice = payload?.choices?.[0];
 		const finishReason = stringValue(choice?.finish_reason) ?? '';
 		const nativeFinishReason = stringValue(choice?.native_finish_reason) ?? '';
-		const usage = providerUsageFromValue(payload.usage);
-		const responseId = headerResponseId ?? stringValue(payload.id);
-		const responseModel = stringValue(payload.model);
-		const responseProviderName = openRouterMetadataProviderName(payload.openrouter_metadata);
+		const usage = providerUsageFromValue(payload?.usage);
+		const responseId = headerResponseId ?? stringValue(payload?.id);
+		const responseModel = stringValue(payload?.model);
+		const responseProviderName = openRouterMetadataProviderName(payload?.openrouter_metadata);
 		if (providerOutputLimitReached(finishReason, nativeFinishReason)) {
 			throw new ProviderCompactionOutputLimitError(rawResponse, finishReason, nativeFinishReason, {
 				...(responseId ? { responseId } : {}),
@@ -8124,9 +8207,12 @@ export class BotRuntime {
 	): Promise<ProviderPromptBudgetCheck | null> {
 		let providerTools = options.reason === 'prompt_budget' ? options.providerTools : undefined;
 		let compactionAttempts = 0;
+		let stalls = 0;
+		let bestExcess = Infinity;
+		let previousSelectionRetiredRows: boolean | undefined;
 		const operation = compactionOperationBudget();
 		const deferredSeqs = new Set<number>();
-		let failedPreference: { selection: RuntimeCompactionSelection; error: PersistentCompactionReductionFailureError } | undefined;
+		let failedPreference: { selection: RuntimeCompactionSelection; error: unknown } | undefined;
 		for (;;) {
 			// Both threshold and prompt-budget compaction mutate the authoritative
 			// transcript, so cancellation fences them identically.
@@ -8197,10 +8283,18 @@ export class BotRuntime {
 						}
 					: null;
 			}
-			if (options.reason === 'prompt_budget' && compactionAttempts >= providerPromptCompactionMaxAttempts) {
-				throw new PromptContextCompactionLimitError(estimate.promptTokens, allowedPromptTokens, providerPromptCompactionMaxAttempts);
+			if (options.reason === 'prompt_budget') {
+				// Measure progress on the full prompt after the previous selection settled.
+				if (previousSelectionRetiredRows !== undefined && (!previousSelectionRetiredRows || overBudgetTokens >= bestExcess)) stalls += 1;
+				previousSelectionRetiredRows = undefined;
+				bestExcess = Math.min(bestExcess, overBudgetTokens);
+				if (compactionAttempts >= providerPromptCompactionMaxAttempts || stalls >= providerPromptCompactionMaxStalls) {
+					throw new PromptContextCompactionLimitError(estimate.promptTokens, allowedPromptTokens, compactionAttempts);
+				}
+				if (compactionAttempts >= providerPromptCompactionMaxAttempts - 1 || stalls >= providerPromptCompactionMaxStalls - 1) {
+					inputBoundary = undefined;
+				}
 			}
-			if (options.reason === 'prompt_budget' && compactionAttempts === providerPromptCompactionMaxAttempts - 1) inputBoundary = undefined;
 			const compactionSelection = this.compactionRowSelectionForEstimatedBudget(
 				context,
 				budgetBot,
@@ -8230,7 +8324,6 @@ export class BotRuntime {
 				throw new PromptContextBudgetExceededError(estimate.promptTokens, allowedPromptTokens);
 			}
 			const startedBefore = operation.startedRequests;
-			compactionAttempts += 1;
 			const metrics: CompactionMetrics = {
 				compactionMaxCharacters: limits.maxLength,
 				compactionMaxCompletionTokens: limits.maxCompletionTokens,
@@ -8244,16 +8337,23 @@ export class BotRuntime {
 			try {
 				retired = await this.compactLoopMessageRows(context, budgetBot, settings, runId, signal, rowsToCompact, 'auto', metrics, undefined, operation, enlargement);
 			} catch (error) {
-				if (!compactionSelection.preferredOlderInput || !(error instanceof PersistentCompactionReductionFailureError)) throw error;
+				const original = error instanceof CompactionFallbackFailure ? error.originalError : error;
+				if (!compactionSelection.preferredOlderInput || !(original instanceof PersistentCompactionReductionFailureError)) throw error;
 				// The ordinary selection can summarize rows the preference held back.
 				failedPreference = { selection: compactionSelection, error };
+				if (operation.startedRequests > startedBefore) {
+					compactionAttempts += 1;
+					previousSelectionRetiredRows = false;
+				}
 				inputBoundary = undefined;
 				continue;
 			}
+			if (retired?.length || operation.startedRequests > startedBefore) {
+				compactionAttempts += 1;
+				previousSelectionRetiredRows = Boolean(retired?.length);
+			}
 			if (retired?.length === 0) {
-				if (operation.startedRequests === startedBefore) compactionAttempts -= 1;
 				// A protected source group can occupy the whole budgeted prefix.
-				// Try the next groups and keep the attempt charged if it sent a request.
 				for (const row of rowsToCompact) deferredSeqs.add(row.seq);
 				continue;
 			}
@@ -8478,16 +8578,17 @@ export class BotRuntime {
 			if (rows.length === 0 || (rows.length === 1 && rows[0]!.origin === 'compaction')) return { messageCount: 0 };
 			const runId = crypto.randomUUID();
 			const context = await buildResultRenderContext(this.env.BICKR_D1, bot, resultViewsFromRows(this.activeLoopMessageRows()));
-			const retired = await this.compactLoopMessageRowsInBatches(context, bot, settings, runId, new AbortController().signal, rows, 'manual', {});
 			try {
-				// One export time for every attempt. The export retries only a refused
-				// batch, so an earlier batch is not written again.
-				const exportStartedAt = new Date();
-				await boundedCleanup('Provider usage export', (signal) => this.exportRecentProviderUsage(bot, exportStartedAt, signal));
-			} catch (error) {
-				this.recordCleanupFailure(runId, 'provider_usage_export', error);
+				const retired = await this.compactLoopMessageRowsInBatches(context, bot, settings, runId, new AbortController().signal, rows, 'manual', {});
+				return { fromSeq: retired[0]?.seq, toSeq: retired.at(-1)?.seq, messageCount: retired.length };
+			} finally {
+				try {
+					const exportStartedAt = new Date();
+					await boundedCleanup('Provider usage export', (signal) => this.exportRecentProviderUsage(bot, exportStartedAt, signal));
+				} catch (error) {
+					this.recordCleanupFailure(runId, 'provider_usage_export', error);
+				}
 			}
-			return { fromSeq: retired[0]?.seq, toSeq: retired.at(-1)?.seq, messageCount: retired.length };
 		} catch (error) {
 			throw manualCompactionError(error) ?? error;
 		} finally {
@@ -8529,7 +8630,7 @@ export class BotRuntime {
 	): Promise<LoopMessageRow[]> {
 		const deferred = new Set<number>();
 		const operation = compactionOperationBudget();
-		const enlargement = mode === 'manual' && !legacyCost ? { remaining: maxCompactionEnlargements } : undefined;
+		const enlargement: CompactionEnlargementAllowance | undefined = mode === 'manual' && !legacyCost ? { remaining: maxCompactionEnlargements } : undefined;
 		const retired: LoopMessageRow[] = [];
 		let remaining = rows;
 		let batchIndex = 0;
@@ -8614,6 +8715,55 @@ export class BotRuntime {
 		});
 	}
 
+	private async resolveCompactionFallback(bot: RuntimeBotDocument, settings: LocalizedProviderSettings): Promise<CompactionFallbackResolution> {
+		if (!this.env.BICKR_D1) return { kind: 'off' };
+		const { BICKR_D1: db } = this.runDataBindings();
+		const source = await canonicalBotInference(db, bot.ownerUserId, bot.id, this.env);
+		const fallback = source?.resolution.effective.compactionFallback;
+		if (fallback?.kind !== 'configuration') return { kind: 'off' };
+		try {
+			const destination = await canonicalConfigurationInference(db, bot.ownerUserId, fallback.configurationId, this.env);
+			if (!destination || destination.resolution.path[0].kind !== 'custom' || destination.resolution.providerAuthorizationAdjustment) return { kind: 'unavailable' };
+			const target = destination.providerSettings;
+			if (!target.apiKey && (!target.usesCustomBaseUrl || isOpenRouterProviderBaseUrl(target.baseUrl) ||
+				destination.resolution.effective.credential.kind !== 'explicit_none')) return { kind: 'unavailable' };
+			const limits = compactionFallbackLimits(fallback, target.model, target.baseUrl);
+			const reasoning = destination.resolution.effective.compactionReasoning;
+			if (!limits || reasoning.kind === 'refused') return { kind: 'unavailable' };
+			return { kind: 'ready', target: {
+				settings: withProviderText({ ...target, prefillRequest: { kind: 'explicit', enabled: false } }, settings.text),
+				reasoning: compactionAttemptReasoningStateFromResolution(reasoning), ...limits,
+			} };
+		} catch (error) {
+			if ((error instanceof RepositoryError && error.status === 404) ||
+				(error instanceof InferenceGraphRepositoryError && error.causeKind === 'cross_owner')) return { kind: 'unavailable' };
+			throw error;
+		}
+	}
+
+	private prepareCompactionFallback(context: ResultRenderContext, bot: RuntimeBotDocument, target: CompactionFallbackTarget,
+		groups: LoopMessageRow[][], active: LoopMessageRow[], keptRows: LoopMessageRow[], replacedContextCharacters: number,
+	) {
+		const { settings, reasoning, contextWindowTokens, maxOutputTokens } = target;
+		const calibration = this.textTokenCalibration(settings.model);
+		const origins = legacyResultTools(active);
+		const kept = new Set(keptRows.map(row => row.seq));
+		const rendered = groups.filter(group => kept.has(group[0]!.seq))
+			.map(group => group.map(row => this.renderLoopMessageRow(context, row, origins.get(row.seq))));
+		const history = quotedCompactionHistory(settings.text, rendered);
+		if (!history.length) return;
+		const base = providerCompactionSummaryLimitsForChat(bot, history, calibration, [], 'tool_call', contextWindowTokens);
+		const limits = { ...base, maxCompletionTokens: maxOutputTokens, replacedContextCharacters };
+		const tools = providerCompactionToolsForMode(settings.text, limits, [], 'tool_call');
+		const messages = providerCompactionMessages(settings.text, bot, history, limits, tools, 'tool_call', reasoning.selection);
+		messages[0]!.content += '\n\n' + settings.text.format('compaction.fallback.system', { language: bot.language || settings.text.contentLanguage });
+		const wire = providerCompactionRequest(settings, messages, limits, tools, 'tool_call', providerCompactionReasoningForSelection(reasoning.selection));
+		const inputTokens = estimateChatMessagesTokens(wire.messages, calibration) +
+			estimateTextTokensWithCalibration(JSON.stringify(wire.tools ?? []), calibration);
+		// A split could spend admission attempts before the normal model can recover.
+		if (inputTokens <= contextWindowTokens - maxOutputTokens - 512) return { limits, tools, messages, calibration, inputTokens };
+	}
+
 	private async compactLoopMessageRowsForSession(
 		context: ResultRenderContext, bot: RuntimeBotDocument, settings: LocalizedProviderSettings, runId: string, signal: AbortSignal, compacted: LoopMessageRow[], mode: 'auto' | 'manual', metrics: CompactionMetrics, legacyCost?: LegacyHistoryCost,
 		operation = compactionOperationBudget(),
@@ -8627,12 +8777,7 @@ export class BotRuntime {
 		}
 		const providerTools = providerToolsForBotRound(bot, settings).tools;
 		const providerActive = Boolean(settings.apiKey || settings.usesCustomBaseUrl || this.env.BICKR_SIMULATION_MODE === 'provider');
-		let response:
-			| (Pick<ProviderResponse, 'usage' | 'responseId' | 'responseModel' | 'responseProviderName' | 'requestBody' | 'rawResponse' | 'inferenceAttribution' | 'inferenceAttemptId'> & {
-					compactionReasoning: CompactionAttemptReasoningState;
-					content: string;
-			  })
-			| null = null;
+		let response: CompactionResponse | null = null;
 		let summaryEvent: BotRuntimeEvent | null = null;
 		let compactionEventPayload: Record<string, unknown> | null = null;
 		let compactionLimits: (ProviderCompactionSummaryLimits & Required<Pick<ProviderCompactionValidationLimits, 'replacedContextCharacters'>>) | null = null;
@@ -8698,7 +8843,24 @@ export class BotRuntime {
 				});
 				return [];
 			}
-			compactionReasoning ??= this.compactionReasoningForSettings(settings);
+			let fallback = providerActive && enlargement && !legacyCost && requestHistory.length
+				? await (enlargement.fallback ??= this.resolveCompactionFallback(bot, settings)) : { kind: 'off' as const };
+			const target = fallback.kind === 'ready' ? fallback.target : undefined;
+			const replacedContextCharacters = chatMessagesCharacterCount(contextMessages);
+			const fallbackPlan = target ? this.prepareCompactionFallback(context, bot, target, groups, active, providerRows, replacedContextCharacters) : undefined;
+			if (!sameCompactionHistory(active, this.activeLoopMessageRows())) {
+				if (++stalePlans >= maxStaleCompactionPlans) throw historyChanged();
+				continue;
+			}
+			let normalRefusal: CompactionReasoningRefusalError | undefined;
+			try {
+				compactionReasoning ??= this.compactionReasoningForSettings(settings);
+			} catch (error) {
+				if (!(error instanceof CompactionReasoningRefusalError) || !enlargement || legacyCost) throw error;
+				if (!target || !fallbackPlan) throw new CompactionFallbackFailure(error, fallback.kind === 'unavailable' ? fallback.afterSwitch ?? 'unavailable' : fallback.kind === 'off' ? 'off' : 'unavailable');
+				normalRefusal = error;
+			}
+			const plannedReasoning = compactionReasoning ?? target!.reasoning;
 			ledgerRows = this.compactionLedgerRows(providerRows, active);
 			recentActivity = requestHistory.map(message => truncateForContext(loopMessageContextLine(bot.text, message), 1_200)).join('\n');
 			const baseLimits = providerCompactionSummaryLimitsForChat(
@@ -8716,7 +8878,7 @@ export class BotRuntime {
 				baseLimits,
 				compactionTools,
 				compactionMode,
-				compactionReasoning.selection,
+				plannedReasoning.selection,
 			);
 			const compactionResponseFormat = providerCompactionResponseFormat(settings.text, baseLimits.maxLength, compactionMode);
 			const overBudgetFallback = metrics.compactionOverBudgetFallback === true;
@@ -8736,7 +8898,7 @@ export class BotRuntime {
 					);
 			compactionLimits = {
 				...baseLimits,
-				replacedContextCharacters: chatMessagesCharacterCount(contextMessages),
+				replacedContextCharacters,
 				maxCompletionTokens: enlargedCompletionTokens ?? firstMaxCompletionTokens,
 			};
 			compactionEventPayload = {
@@ -8745,15 +8907,9 @@ export class BotRuntime {
 				messageCount: providerRows.length,
 				mode,
 				...metrics,
-				compactionMinCharacters: compactionLimits.minLength,
-				compactionMaxCharacters: compactionLimits.maxLength,
-				compactionMaxCompletionTokens: compactionLimits.maxCompletionTokens,
-				compactionInputTokens: compactionLimits.compactionInputTokens,
-				compactionRequestOverheadTokens: compactionLimits.compactionRequestOverheadTokens,
-				anticipatedSummaryTokens: compactionLimits.anticipatedSummaryTokens,
-				nextCompactionTokens: compactionLimits.nextCompactionTokens,
+				...compactionLimitEventFields(compactionLimits),
 				compactionMode,
-				compactionReasoning: compactionReasoningDiagnostic(compactionReasoning),
+				compactionReasoning: compactionReasoningDiagnostic(plannedReasoning),
 				...(outputLimitShrinkAttempts > 0 ? { outputLimitShrinkAttempts } : {}),
 				...(overBudgetFallback ? { overBudgetFallback: true } : {}),
 			};
@@ -8772,33 +8928,64 @@ export class BotRuntime {
 					});
 				}
 
+				const { seq, createdAt } = summaryEvent;
+				const eventPayload = compactionEventPayload;
+				const tryFallback = async (failure: unknown) => {
+					if (fallback.kind !== 'ready' || !target || !fallbackPlan || !enlargement) return;
+					const sendsBefore = enlargement.fallbackBudget?.sends ?? 0;
+					const onDispatch = () => {
+						if (!sameCompactionHistory(active, this.activeLoopMessageRows())) throw new CompactionHistoryChangedError();
+						const now = Date.now();
+						if (!fallbackDispatchAvailable(enlargement.fallbackBudget, now)) throw new CompactionFallbackFailure(failure, 'unavailable');
+						(enlargement.fallbackBudget ??= { firstAt: now, sends: 0 }).sends += 1;
+					};
+					try {
+						const winner = await this.callProviderForCompaction(target.settings, fallbackPlan.messages, runId, signal, fallbackPlan.limits,
+							fallbackPlan.tools, 'tool_call', seq, createdAt, bot, target.reasoning,
+							target.contextWindowTokens, undefined, fallbackPlan.calibration, { onDispatch });
+						compactionLimits = fallbackPlan.limits;
+						Object.assign(eventPayload, {
+							...compactionLimitEventFields(compactionLimits, fallbackPlan.inputTokens), compactionMode: 'tool_call',
+							compactionMaxCompletionTokens: winner.requestBody ? JSON.parse(winner.requestBody).max_completion_tokens : compactionLimits.maxCompletionTokens,
+						});
+						return winner;
+					} catch (error) {
+						const providerFailure = compactionFailureClass(error) !== 'other';
+						if (providerFailure && !sameCompactionHistory(active, this.activeLoopMessageRows())) throw new CompactionHistoryChangedError();
+						if (!(error instanceof CompactionFallbackFailure) && !providerFailure) throw error;
+						const sent = (enlargement.fallbackBudget?.sends ?? 0) > sendsBefore;
+						fallback = { kind: 'unavailable', afterSwitch: sent ? 'failed' : 'unavailable' };
+						enlargement.fallback = Promise.resolve(fallback);
+					}
+				};
 				try {
-					// Without anything visible there is nothing to summarize. The rows
-					// then retire under an empty summary, and no request is necessary.
-					const callsProvider = providerActive && requestHistory.length > 0;
-					if (callsProvider) operation.startedRequests += 1;
-					response = callsProvider
-						? await this.callProviderForCompaction(
-								settings,
-								compactionMessages,
-								runId,
-								signal,
-								compactionLimits,
-								compactionTools,
-								compactionMode,
-								summaryEvent.seq,
-								summaryEvent.createdAt,
-								bot,
-								compactionReasoning,
-								requestContextWindowTokens,
-								legacyCost,
-								calibration,
-							)
-						: {
-								compactionReasoning,
-								content: deterministicCompactionSummary('', recentActivity),
-							};
+					if (providerActive && requestHistory.length) {
+						operation.startedRequests += 1;
+						if (fallbackPlan) {
+							const wire = providerCompactionRequest(settings, compactionMessages, compactionLimits, compactionTools, compactionMode,
+								providerCompactionReasoningForSelection(plannedReasoning.selection));
+							const room = providerCompactionMaxCompletionTokensForRequest(requestContextWindowTokens,
+								wire.messages, wire.tools ?? [], calibration, wire.response_format);
+							const required = providerCompactionRequiredCompletionTokens(baseLimits);
+							if (normalRefusal || room < required) {
+								response = await tryFallback(normalRefusal ?? new PromptContextBudgetExceededError(
+									requestContextWindowTokens + required - room, requestContextWindowTokens)) ?? null;
+							}
+						}
+						if (!response) {
+							if (normalRefusal) throw normalRefusal;
+							response = await this.callProviderForCompaction(settings, compactionMessages, runId, signal, compactionLimits,
+								compactionTools, compactionMode, summaryEvent.seq, summaryEvent.createdAt, bot, plannedReasoning,
+								requestContextWindowTokens, legacyCost, calibration, fallbackPlan ? { tryFallback } : undefined);
+						}
+					} else {
+						response = { compactionReasoning: plannedReasoning, content: deterministicCompactionSummary('', recentActivity) };
+					}
 				} catch (error) {
+					if (error instanceof CompactionHistoryChangedError && fallbackPlan && !sameCompactionHistory(active, this.activeLoopMessageRows())) {
+						if (++stalePlans >= maxStaleCompactionPlans) throw historyChanged();
+						continue;
+					}
 					if (isProviderCompactionOutputLimitFailure(error)) {
 						const reducedRows = reducedCompactionRowsAfterOutputLimit(providerRowEstimates);
 						if (reducedRows.length > 0 && reducedRows.length < providerRows.length) {
@@ -8809,7 +8996,7 @@ export class BotRuntime {
 						if (!largerOutput && enlargement && enlargement.remaining > 0) {
 							// Measure the initial wire request, including compatibility prefill.
 							const request = providerCompactionRequest(settings, compactionMessages, compactionLimits, compactionTools,
-								compactionMode, providerCompactionReasoningForSelection(compactionReasoning.selection));
+								compactionMode, providerCompactionReasoningForSelection(plannedReasoning.selection));
 							const largerMaxCompletionTokens = providerCompactionLargerCompletionTokens(
 								configuredContextWindowTokens,
 								modelContextWindowTokensForModel(settings.model, settingsUseOpenRouter(settings)),
@@ -8825,20 +9012,24 @@ export class BotRuntime {
 							}
 						}
 					}
+					const failureClass = compactionFailureClass(error);
+					const afterSwitch = fallback.kind === 'unavailable' ? fallback.afterSwitch : undefined;
+					const terminal = enlargement && !legacyCost && (afterSwitch ? failureClass !== 'other' : failureClass === 'summary')
+						? new CompactionFallbackFailure(error, afterSwitch ?? (fallback.kind === 'off' ? 'off' : 'unavailable')) : error;
 					const failedReasoning = failedCompactionReasoningDiagnostic(error);
 					this.replaceEventPayload(summaryEvent, {
 						...compactionEventPayload,
 						inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq),
 						...(failedReasoning ? { compactionReasoning: failedReasoning } : {}),
 						status: 'failed',
-						error: isProviderCompactionOutputLimitFailure(error)
-							? ownerFacingRuntimeErrorMessage(runtimeErrorCause(error))
-							: runtimeErrorText(error),
+						error: terminal instanceof CompactionFallbackFailure || isProviderCompactionOutputLimitFailure(terminal)
+							? ownerFacingRuntimeErrorMessage(runtimeErrorCause(terminal))
+							: runtimeErrorText(terminal),
 					});
-					throw error;
+					throw terminal;
 				}
 				await this.renewProgressLease(bot.id, runId, signal);
-				successfulInput = input;
+				successfulInput = compactionLimits === fallbackPlan?.limits ? undefined : input;
 			}
 			// The provider call can overlap an owner deleting or restoring old history.
 			// Replan from the current rows before publishing any summary or repairs.
@@ -8887,7 +9078,7 @@ export class BotRuntime {
 			}
 			this.replaceEventPayloadWithoutBroadcast(summaryEvent, {
 				...compactionEventPayload,
-					inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq),
+					inferenceAttribution: finalResponse.inferenceAttribution ?? this.eventInferenceAttribution(summaryEvent.seq),
 				compactionReasoning: compactionReasoningDiagnostic(finalResponse.compactionReasoning),
 				status: 'complete',
 				summary,
@@ -10479,6 +10670,10 @@ export function providerStreamErrorFromChunk(chunk: {
 	usage?: unknown;
 	error?: unknown;
 }, transportStatus = 200): ProviderRequestError | null {
+	return providerErrorFromEnvelope(chunk, transportStatus);
+}
+
+function providerErrorFromEnvelope(chunk: { id?: unknown; model?: unknown; usage?: unknown; error?: unknown }, transportStatus: number): ProviderRequestError | null {
 	const error = runtimeRecord(chunk.error);
 	if (Object.keys(error).length === 0) {
 		return null;
@@ -11289,6 +11484,7 @@ function providerCompactionFailureResponseText(error: unknown): string | undefin
 }
 
 export function runtimeFailureLogs(error: unknown): RuntimeFailureLog[] {
+	if (error instanceof CompactionFallbackFailure) return runtimeFailureLogs(error.originalError);
 	if (error instanceof ToolOutcomeUnknownError) return runtimeFailureLogs(error.originalError);
 	if (error instanceof ProviderLoopRequestError) {
 		return [

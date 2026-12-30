@@ -1,6 +1,6 @@
 import { RepositoryError } from '@bickr/shared/repository';
 import { ownerFacingCompactionOutputLimitMessage, ownerFacingRuntimeErrorMessage, toolCompatibilityProviderRequest } from '@bickr/shared/runtime-errors';
-import { runtimeErrorCause } from '../errors';
+import { CompactionFallbackFailure, runtimeErrorCause } from '../errors';
 import { agentLogFailure } from './agent-log-store';
 
 function validationMessage(issue: string | null): string {
@@ -24,6 +24,13 @@ function validationMessage(issue: string | null): string {
 // Owner messages use structured causes. Session logs retain diagnostic messages.
 export function manualCompactionError(error: unknown): RepositoryError | null {
 	if (error instanceof RepositoryError) return error;
+	if (error instanceof CompactionFallbackFailure) {
+		const original = manualCompactionError(error.originalError);
+		if (original) {
+			const failure = agentLogFailure(error);
+			return new RepositoryError(original.code, error.message, original.status, { ...original.details, compactionFailure: failure });
+		}
+	}
 	const failure = agentLogFailure(error);
 	switch (failure.kind) {
 		case 'validation': {

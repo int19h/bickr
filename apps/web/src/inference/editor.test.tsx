@@ -124,7 +124,7 @@ describe("editor field groups", () => {
 			"Image generation",
 		]);
 		const compaction = inferenceFieldGroups.find((group) => group.key === "compaction");
-		expect(compaction?.fields).toEqual(["compactionReasoning", "compactionMode"]);
+		expect(compaction?.fields).toEqual(["compactionReasoning", "compactionMode", "compactionFallback"]);
 		const excluded: string[] = [
 			"recurringPrompt",
 			"translation",

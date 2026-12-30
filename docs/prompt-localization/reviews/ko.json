@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+  "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
   "locale": "ko",
   "status": "approved",
   "leadReason": "The lead accepts the exact reconciled proposal. Both requested reviewers discussed every disputed unit and accepted every proposed value. Neither reviewer reported another finding or unresolved language question. Every other unit received the complete four-draft comparison and both initial reviews.",
@@ -1770,7 +1770,7 @@
     },
     "compaction": {
       "finalHash": "ea25d2204e33002075d4a1aef8fa34c9e9d62ae01860c0e37a4c6078752ba639",
-      "finalTemplateHash": "20f94b8aa15ccc259f694fc90b4c85f42a8d8cf5cd86bf1f34821d2a492c08aa",
+      "finalTemplateHash": "74ea3d1ef6191c5e7896896bb1c57686bbe0747c0317b0e89fdbd0e835ef1127",
       "draftHashes": {
         "codex": "d376c1f40e3616a5d1ac6df44b3d26dd7b3df958385974bac8187f65d9f51356",
         "opus": "aa4e30e6ba6c12fb96c5788430ba1930ea0fdc66f6dbd93d19fa624231415680",
@@ -2275,6 +2275,40 @@
           "grokReason": "Accept. Compared with the English source and codex, grok. actor, tense, limits, and parameters match the English. English: A new private thought came to mind: {{thought}}",
           "changedAfterComparison": false,
           "finalDiscussion": {}
+        },
+        "compaction.fallback.system": {
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+          "leadReason": "Use polite 하세요 instructions, established 기억, 1인칭으로, 이력, 결정, 프로필, and 시스템 지시, introduce {{language}} after 다음 언어를 사용하여 ... 쓰세요: so pronunciation-dependent (으)로 is never attached directly to the placeholder and 어/언어 is not doubled, use 그 안에 있는 지시 for past messages, actions, and results, keep 아직 이행하지 않은 약속, and separate 성공했고, 실패했으며, and 무엇이 아직 하지 않은 채로 남아 있는지. Round 2: Adopt verbatim the replacement specified by codex-astra at 192207a35e56c819e4dc5a4debf4895a168e7182 (무엇이 아직 완료되지 않았는지 밝히세요.) so the unfinished item is grammatically what remains incomplete rather than the agent of active 하다.",
+          "reviewerReason": "At 192207a35e56c819e4dc5a4debf4895a168e7182, codex-astra (gpt-6.3-astra, high) noted that active 하다 in 무엇이 아직 하지 않은 채로 남아 있는지 assigns the actor role to 무엇 and supplied verbatim this exact replacement text with 완료되지 않았는지; the reviewer has not yet read a commit after 192207a35e56c819e4dc5a4debf4895a168e7182.",
+          "finalValueHash": "7c2408561ebdbec17d80790f33963af15956c8f262d23658ab62879b4a11e66e"
+        },
+        "compaction.fallback.actions": {
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+          "leadReason": "Report past actions and results in polite 합니다 Korean with Bickr 앱이 다음 과거 행동과 결과를 보고합니다. before {{actions}}.",
+          "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high).",
+          "finalValueHash": "4caa91161d15a519674c7dfb4d5f0fd2b76e62fb1a0f3d271e4838043fef32e7"
         }
       }
     },
@@ -10543,6 +10577,74 @@
         ]
       },
       "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
+    },
+    {
+      "task": "compaction-fallback-text",
+      "date": "2026-12-29",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-astra",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "seat": "compaction-astra-rev",
+          "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+        }
+      ],
+      "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+      "leadReason": "Use polite 하세요 instructions, established 기억, 1인칭으로, 이력, 결정, 프로필, and 시스템 지시, introduce {{language}} after 다음 언어를 사용하여 ... 쓰세요: so pronunciation-dependent (으)로 is never attached directly to the placeholder and 어/언어 is not doubled, use 그 안에 있는 지시 for past messages, actions, and results, keep 아직 이행하지 않은 약속, and separate 성공했고, 실패했으며, and 무엇이 아직 하지 않은 채로 남아 있는지. Report past actions and results in polite 합니다 Korean with Bickr 앱이 다음 과거 행동과 결과를 보고합니다. before {{actions}}. Round 2: Adopt verbatim the replacement specified by codex-astra at 192207a35e56c819e4dc5a4debf4895a168e7182 (무엇이 아직 완료되지 않았는지 밝히세요.) so the unfinished item is grammatically what remains incomplete rather than the agent of active 하다.",
+      "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high). At 192207a35e56c819e4dc5a4debf4895a168e7182, codex-astra (gpt-6.3-astra, high) noted that active 하다 in 무엇이 아직 하지 않은 채로 남아 있는지 assigns the actor role to 무엇 and supplied verbatim this exact replacement text with 완료되지 않았는지; the reviewer has not yet read a commit after 192207a35e56c819e4dc5a4debf4895a168e7182.",
+      "sourceCommit": "e3622b787d38dcfc5e0fcd6760984251186a02d9",
+      "previousCatalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+      "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
+      "previousFinalTemplateHashes": {
+        "compaction": "20f94b8aa15ccc259f694fc90b4c85f42a8d8cf5cd86bf1f34821d2a492c08aa"
+      },
+      "finalTemplateHashes": {
+        "compaction": "74ea3d1ef6191c5e7896896bb1c57686bbe0747c0317b0e89fdbd0e835ef1127"
+      },
+      "units": [
+        "compaction.fallback.actions",
+        "compaction.fallback.system"
+      ],
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+      "reportHash": "b6bf35a49b7cd847ed3a45090a368baf25726bb543523e3c7281e5d5d563729f",
+      "uncertainties": [],
+      "draftReview": {
+        "reviewedDraftCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+        "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
+        "verdict": "changes_required",
+        "changedUnitsInLocale": [
+          "compaction.fallback.system"
+        ],
+        "reportHash": "b6bf35a49b7cd847ed3a45090a368baf25726bb543523e3c7281e5d5d563729f",
+        "reviewerSessions": [
+          {
+            "reviewer": "codex-astra",
+            "model": "gpt-6.3-astra",
+            "effort": "high",
+            "seat": "compaction-astra-rev",
+            "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+          }
+        ],
+        "finalTemplateHashes": {
+          "compaction": "2ac40bd066a9ca2bbbbe089e1c0062c1cbb6d0ae1f7b628a882152b0a171e46f"
+        },
+        "finalValueHashes": {
+          "compaction.fallback.system": "193c542d43fff4d6219c499ba1d5101a61ec3c73d8e1d1c59c475e98c31ff004",
+          "compaction.fallback.actions": "4caa91161d15a519674c7dfb4d5f0fd2b76e62fb1a0f3d271e4838043fef32e7"
+        },
+        "resolutions": [
+          {
+            "unit": "compaction.fallback.system",
+            "origin": "review",
+            "changed": true,
+            "resolution": "Adopted verbatim the exact replacement text from codex-astra replacing 하지 않은 채로 남아 있는지 with 완료되지 않았는지."
+          }
+        ]
+      }
     }
   ],
   "followUpReviews": [

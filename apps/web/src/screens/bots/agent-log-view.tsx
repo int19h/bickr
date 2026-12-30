@@ -159,7 +159,7 @@ export function AgentLogView(props: AgentLogViewProps) {
 								{isSummary ? (
 									<>
 										<Icon name="compaction" size={13} />
-										{participantName}
+										{messageEntry?.summaryModel ? `Summary by ${messageEntry.summaryModel}` : participantName}
 									</>
 								) : tool ? (
 									'Tool result'

@@ -1,3 +1,4 @@
+import { compactionFallbackMaxContext, compactionFallbackMaxOutput, type CompactionFallback } from "./compaction-fallback";
 import {
 	effectiveCompactionModeForModel,
 	effectiveReasoningEffortForModel,
@@ -49,6 +50,8 @@ import { isOpenRouterProviderBaseUrl } from "./inference-settings";
 import { sha256Hex } from "./ids";
 import { ProviderTransportError, providerUrl } from "./provider-transport";
 
+export type { CompactionFallback } from "./compaction-fallback";
+
 export const inferenceGraphSchemaVersion = 1;
 export const inferenceGraphCapabilityVersion = 2;
 export const inferenceGraphGlobalDefaultsVersion = 1;
@@ -90,6 +93,7 @@ export type InferenceConfigurationFieldValues = {
 	providerRouting: JsonObject;
 	reasoning: InferenceReasoningRequest;
 	compactionReasoning: BotCompactionReasoningRequest;
+	compactionFallback: CompactionFallback;
 	toolCalls: InferenceToolCallRequest;
 	compactionMode: InferenceCompactionModeRequest;
 	promptCacheMode: InferencePromptCacheRequest;
@@ -121,6 +125,7 @@ type ValueOnlyField =
 	| "model"
 	| "reasoning"
 	| "compactionReasoning"
+	| "compactionFallback"
 	| "toolCalls"
 	| "compactionMode"
 	| "promptCacheMode";
@@ -272,6 +277,7 @@ export type EffectiveInferenceSettings = {
 	reasoningEffort?: Exclude<BotInferenceReasoningEffort, "default">;
 	reasoningIntent: BotInferenceReasoningIntent;
 	compactionReasoning: CompactionReasoningResolution;
+	compactionFallback: CompactionFallback;
 	toolCalls: BotInferenceToolCalls;
 	toolCallIntent: BotInferenceToolCallIntent;
 	ordinaryLoopToolCalls: AppliedToolCallPolicy;
@@ -335,6 +341,7 @@ export type InferenceFieldEffectiveValues = {
 	providerRouting: JsonObject | null;
 	reasoning: Exclude<BotInferenceReasoningEffort, "default"> | null;
 	compactionReasoning: CompactionReasoningResolution;
+	compactionFallback: CompactionFallback;
 	toolCalls: BotInferenceToolCalls;
 	compactionMode: BotCompactionMode;
 	promptCacheMode: BotPromptCacheMode;
@@ -512,6 +519,7 @@ export function resolveInferenceConfigurationValues(
 			...(reasoningEffort ? { reasoningEffort } : {}),
 			reasoningIntent: reasoningRequest,
 			compactionReasoning,
+			compactionFallback: optionalRawValue(raw.compactionFallback) ?? { kind: "off" },
 			toolCalls,
 			toolCallIntent: toolCallRequest,
 			ordinaryLoopToolCalls,
@@ -899,6 +907,7 @@ function effectiveInferenceFields(resolution: InferenceResolution): InferenceFie
 		providerRouting: resolution.effective.providerRouting ?? null,
 		reasoning: resolution.effective.reasoningEffort ?? null,
 		compactionReasoning: resolution.effective.compactionReasoning,
+		compactionFallback: resolution.effective.compactionFallback,
 		toolCalls: resolution.effective.toolCalls,
 		compactionMode: resolution.effective.compactionMode,
 		promptCacheMode: resolution.effective.promptCacheMode,
@@ -1345,6 +1354,7 @@ function parseFieldValue<K extends InferenceConfigurationField>(
 	}
 	if (field === "reasoning") return parseReasoningRequest(value) as InferenceConfigurationFieldValues[K];
 	if (field === "compactionReasoning") return parseCompactionReasoning(value) as InferenceConfigurationFieldValues[K];
+	if (field === "compactionFallback") return parseCompactionFallback(value) as InferenceConfigurationFieldValues[K];
 	if (field === "toolCalls") return parseToolCallRequest(value) as InferenceConfigurationFieldValues[K];
 	if (field === "compactionMode") return parseCompactionModeRequest(value, allowMigrationOnlyStates) as InferenceConfigurationFieldValues[K];
 	if (field === "promptCacheMode") return parsePromptCacheRequest(value) as InferenceConfigurationFieldValues[K];
@@ -1366,6 +1376,26 @@ function parseReasoningRequest(value: unknown): InferenceReasoningRequest {
 			return { kind: "explicit_effort", effort: value.effort as BotCompactionReasoningEffort };
 		default: throw invalidNestedValue("reasoning");
 	}
+}
+
+function parseCompactionFallback(value: unknown): CompactionFallback {
+	if (!isRecord(value)) throw invalidOverride("compactionFallback");
+	if (value.kind === "off" && Object.keys(value).length === 1) return { kind: "off" };
+	const { configurationId, contextWindowTokens, maxOutputTokens } = value;
+	if (value.kind !== "configuration" || typeof configurationId !== "string" || !configurationId.trim() ||
+		Object.keys(value).some(key => !["kind", "configurationId", "contextWindowTokens", "maxOutputTokens"].includes(key))) {
+		throw invalidOverride("compactionFallback");
+	}
+	if (!isOptionalTokenLimit(contextWindowTokens, compactionFallbackMaxContext) || !isOptionalTokenLimit(maxOutputTokens, compactionFallbackMaxOutput)) {
+		throw new InferenceConfigurationDataError("invalid_overrides", "Check the summary window and output limits.");
+	}
+	return { kind: "configuration", configurationId: configurationId.trim(),
+		...(contextWindowTokens !== undefined ? { contextWindowTokens } : {}),
+		...(maxOutputTokens !== undefined ? { maxOutputTokens } : {}) };
+}
+
+function isOptionalTokenLimit(value: unknown, max: number): value is number | undefined {
+	return value === undefined || (typeof value === "number" && Number.isSafeInteger(value) && value > 0 && value <= max);
 }
 
 function parseCompactionReasoning(value: unknown): BotCompactionReasoningRequest {

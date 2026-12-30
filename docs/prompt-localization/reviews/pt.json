@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+  "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
   "locale": "pt",
   "status": "approved",
   "leadReason": "The lead accepts the exact Portuguese proposal. Both reviewers accept every disputed unit and report no additional finding. The catalog uses broad standard Portuguese, as the guideline and the requested baseline-language scope allow. The remaining regional vocabulary and grammatical-gender observations do not change meaning or assign a gender to the participant. The reviewed native time phrases and count forms preserve every bound and direction.",
@@ -1882,7 +1882,7 @@
     },
     "compaction": {
       "finalHash": "0c5d7091ffbdc588a8871cd911366a06ffca8ef4ebc093c83677fea2ce3048b0",
-      "finalTemplateHash": "308a18b810fe930c6e3167d36bcf345865ced4255dd592ff1c819dfecfffea90",
+      "finalTemplateHash": "e0a29b21544aceaf9fe53a961b185f35b1d2ffb87ebb75f9e6b35979874f9b51",
       "draftHashes": {
         "codex": "9a0979d104f191d2260f0f468d735c8d6c4e899ac7c3c8ae124869fcfcee247f",
         "opus": "19e268998e7593622110821ada8e1a74a4d276162789f6d9bd316536ca9f6b45",
@@ -2427,6 +2427,40 @@
           "changedAfterComparison": false,
           "finalFollowUp": {},
           "finalDiscussion": {}
+        },
+        "compaction.fallback.system": {
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+          "leadReason": "Use third-person imperatives under the 1990 Orthographic Agreement, established a sua memória, na primeira pessoa, histórico, decisões, o seu perfil, and as instruções do sistema, introduce {{language}} after na seguinte língua: matching system.yaml, use gender-invariant anteriores and masculine plural neles for as mensagens, as ações e os resultados anteriores, keep os compromissos em aberto, and separate tiveram sucesso, falharam, and o que permanece por fazer.",
+          "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): mixed plural neles covers all three inputs, em aberto conveys outstanding commitments, and the report header is intact.",
+          "finalValueHash": "7f2e1d36e30f92b57b758b9ddfc0c000dab6094b410a314aef9fab6328d4e3fe"
+        },
+        "compaction.fallback.actions": {
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+          "leadReason": "Report past actions and results in neutral present-tense Portuguese with A aplicação Bickr relata estas ações e resultados anteriores. before {{actions}}.",
+          "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): mixed plural neles covers all three inputs, em aberto conveys outstanding commitments, and the report header is intact.",
+          "finalValueHash": "2def66d23edbd6f7ffa88155ec7c208c9a7bff5511af1938701c6bb35591d0e5"
         }
       }
     },
@@ -11016,6 +11050,41 @@
         ]
       },
       "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
+    },
+    {
+      "task": "compaction-fallback-text",
+      "date": "2026-12-29",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-astra",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "seat": "compaction-astra-rev",
+          "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+        }
+      ],
+      "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+      "leadReason": "Use third-person imperatives under the 1990 Orthographic Agreement, established a sua memória, na primeira pessoa, histórico, decisões, o seu perfil, and as instruções do sistema, introduce {{language}} after na seguinte língua: matching system.yaml, use gender-invariant anteriores and masculine plural neles for as mensagens, as ações e os resultados anteriores, keep os compromissos em aberto, and separate tiveram sucesso, falharam, and o que permanece por fazer. Report past actions and results in neutral present-tense Portuguese with A aplicação Bickr relata estas ações e resultados anteriores. before {{actions}}.",
+      "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): mixed plural neles covers all three inputs, em aberto conveys outstanding commitments, and the report header is intact.",
+      "sourceCommit": "e3622b787d38dcfc5e0fcd6760984251186a02d9",
+      "previousCatalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+      "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
+      "previousFinalTemplateHashes": {
+        "compaction": "308a18b810fe930c6e3167d36bcf345865ced4255dd592ff1c819dfecfffea90"
+      },
+      "finalTemplateHashes": {
+        "compaction": "e0a29b21544aceaf9fe53a961b185f35b1d2ffb87ebb75f9e6b35979874f9b51"
+      },
+      "units": [
+        "compaction.fallback.actions",
+        "compaction.fallback.system"
+      ],
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+      "reportHash": "b6bf35a49b7cd847ed3a45090a368baf25726bb543523e3c7281e5d5d563729f",
+      "uncertainties": []
     }
   ],
   "followUpReviews": [

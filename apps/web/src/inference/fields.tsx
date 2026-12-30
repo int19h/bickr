@@ -1,12 +1,19 @@
+import { compactionFallbackDisclosure, compactionFallbackLimits, compactionFallbackMaxContext, compactionFallbackMaxOutput, type CompactionFallback } from "@bickr/shared/compaction-fallback";
+import { api } from "../api";
+import { librarySectionPath, loadConfiguration } from "./api";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type {
 	InferenceConfigurationField,
 	InferenceCredentialUnavailableReason,
 } from "@bickr/shared/inference-configuration";
-import type {
-	InferenceConfigurationPathEntry,
-	RedactedInferenceCredentialResolution,
-	RedactedInferenceFieldDto,
+import {
+	inferenceSourceFromRedactedProvenance,
+	type InferenceConfigurationPathEntry,
+	type InferenceLibraryPage,
+	type InferenceConfigurationSummary,
+	type RedactedInferenceConfigurationDto,
+	type RedactedInferenceCredentialResolution,
+	type RedactedInferenceFieldDto,
 } from "@bickr/shared/inference-configuration-owner";
 import {
 	adjustmentText,
@@ -62,6 +69,7 @@ export function InferenceField(props: InferenceFieldProps) {
 	switch (control.control) {
 		case "boolean": return <BooleanInferenceField {...props} />;
 		case "enum": return <EnumInferenceField {...props} options={control.options} />;
+		case "fallback": return <FallbackInferenceField {...props} />;
 		case "json": return <TextualInferenceField {...props} multiline />;
 		case "number": return <TextualInferenceField {...props} numeric={{ ...control.domain, step: control.step }} />;
 		case "text": return <TextualInferenceField {...props} />;
@@ -80,7 +88,7 @@ function FieldShell({
 }: {
 	adjustment: string | null;
 	children: ReactNode;
-	control: string;
+	control?: string;
 	help?: ReactNode;
 	labelRow: ReactNode;
 	statusId: string;
@@ -88,7 +96,7 @@ function FieldShell({
 	warning?: ReactNode;
 }) {
 	return (
-		<div className={`inference-field inference-field-${control}`}>
+		<div className={control ? `inference-field inference-field-${control}` : "inference-field"}>
 			{labelRow}
 			{children}
 			<p className="help inference-field-status" id={statusId}>{status}</p>
@@ -97,6 +105,93 @@ function FieldShell({
 			{help && <div className="help">{help}</div>}
 		</div>
 	);
+}
+
+function FallbackInferenceField({ draft, dto, onChange, path }: InferenceFieldProps) {
+	const [choices, setChoices] = useState<InferenceConfigurationSummary[]>([]);
+	const [target, setTarget] = useState<RedactedInferenceConfigurationDto | null>(null);
+	const [loadError, setLoadError] = useState("");
+	const id = useId();
+	const ownerSelection = draft.mode === "explicit" && draft.state === "value" ? JSON.parse(draft.text) as CompactionFallback : null;
+	const effective = ownerSelection ?? dto.inherited.effective as CompactionFallback;
+	const configurationId = effective?.kind === "configuration" ? effective.configurationId : "";
+	const selectedId = path[0]?.id;
+	useEffect(() => {
+		let active = true;
+		void (async () => {
+			const items: InferenceConfigurationSummary[] = [];
+			let cursor: string | undefined;
+			do {
+				const result = await api<{ configurations: InferenceLibraryPage }>(librarySectionPath("custom", { cursor }));
+				if (!active) return;
+				if (!result.ok) {
+					setLoadError(result.message);
+					return;
+				}
+				items.push(...result.data.configurations.items);
+				cursor = result.data.configurations.nextCursor ?? undefined;
+			} while (cursor);
+			setChoices(items.filter(item => item.id !== selectedId));
+		})();
+		return () => { active = false; };
+	}, [selectedId]);
+	useEffect(() => {
+		let active = true;
+		if (configurationId) void loadConfiguration(configurationId).then(result => {
+			if (active) setTarget(result.ok ? result.data : null);
+		});
+		return () => { active = false; };
+	}, [configurationId]);
+	const configuration = configurationId && target?.id === configurationId ? target : null;
+	const model = configuration?.fields.model.effective;
+	const baseUrl = configuration?.fields.baseUrl.effective;
+	const limits = effective?.kind === "configuration" && typeof model === "string" && typeof baseUrl === "string"
+		? compactionFallbackLimits(effective, model, baseUrl) : undefined;
+	const inheritedSource = inferenceSourceFromRedactedProvenance(dto.inherited.provenance);
+	const source = ownerSelection ? "this configuration" : inheritedSource ? sourceLabel(inheritedSource, path) : "Bickr defaults";
+	const change = (value: CompactionFallback) => onChange({ mode: "explicit", state: "value", text: JSON.stringify(value) });
+	const updateLimit = (key: "contextWindowTokens" | "maxOutputTokens", value: string) => {
+		if (ownerSelection?.kind === "configuration") change({ ...ownerSelection, [key]: value === "" ? undefined : Number(value) });
+	};
+	const missingWindow = effective?.kind === "configuration" && effective.contextWindowTokens === undefined && configuration &&
+		typeof model === "string" && typeof baseUrl === "string" && !compactionFallbackLimits({ ...effective, maxOutputTokens: undefined }, model, baseUrl);
+	const status = effective?.kind === "configuration"
+		? `From ${source} · ${configuration?.displayName ?? choices.find(choice => choice.id === configurationId)?.displayName ?? "Configuration"} · ${model ?? "Model unavailable"} · Window ${limits?.contextWindowTokens ?? effective.contextWindowTokens ?? "—"} · Output ${limits?.maxOutputTokens ?? effective.maxOutputTokens ?? "—"}`
+		: `From ${source} · Off`;
+	return <FieldShell adjustment={null} labelRow={<div className="inference-field-head"><label htmlFor={id}>Fallback for summaries</label></div>}
+		status={status} statusId={`${id}-status`} help={compactionFallbackDisclosure}
+		warning={loadError || (missingWindow ? "Bickr cannot verify this model’s context limit. Enter a window size."
+			: configuration && !limits ? "Check the summary window and output limits." : undefined)}>
+		<select className="input" id={id} aria-describedby={`${id}-status`} value={ownerSelection?.kind ?? "inherit"} onChange={event => {
+			if (event.target.value === "inherit") onChange({ mode: "inherit" });
+			else if (event.target.value === "off") change({ kind: "off" });
+			else change(effective?.kind === "configuration" && effective.configurationId !== selectedId ? effective : { kind: "configuration", configurationId: "" });
+		}}>
+			<option value="inherit">Inherit</option>
+			<option value="off">Off</option>
+			<option value="configuration">Use a configuration</option>
+		</select>
+		{ownerSelection?.kind === "configuration" && <>
+			<div className="inference-field-head"><label htmlFor={`${id}-configuration`}>Configuration</label></div>
+			<select className="input" id={`${id}-configuration`} value={configurationId} onChange={event => change({ ...ownerSelection, configurationId: event.target.value })}>
+				<option value="">Choose a configuration</option>
+				{choices.map(choice => <option key={choice.id} value={choice.id}>{choice.displayName}</option>)}
+			</select>
+			<div className="inference-field-grid">
+				<div className="field">
+					<label htmlFor={`${id}-window`}>Summary window (tokens)</label>
+					<input className="input" id={`${id}-window`} type="number" min={1} max={compactionFallbackMaxContext}
+						value={ownerSelection.contextWindowTokens ?? ""} onChange={event => updateLimit("contextWindowTokens", event.target.value)} />
+				</div>
+				<div className="field">
+					<label htmlFor={`${id}-output`}>Maximum summary output (tokens)</label>
+					<input className="input" id={`${id}-output`} type="number" min={1} max={compactionFallbackMaxOutput}
+						value={ownerSelection.maxOutputTokens ?? ""} onChange={event => updateLimit("maxOutputTokens", event.target.value)} />
+				</div>
+			</div>
+			<p className="help">Leave limits blank for automatic values. Output includes reasoning and tool arguments.</p>
+		</>}
+	</FieldShell>;
 }
 
 function BooleanInferenceField(props: InferenceFieldProps) {

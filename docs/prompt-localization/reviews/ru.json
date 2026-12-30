@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+  "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
   "locale": "ru",
   "status": "approved",
   "leadReason": "Accept the Russian catalog after both reviewers accept the exact final follow-up. Prompt terminology separates the complete persona prompt from a marked instruction. Guillemets wrap inserted titles without changing authored bytes. All initial comma, gender-neutral narration, entity-case, and count-bound choices preserve the source.",
@@ -1910,7 +1910,7 @@
     },
     "compaction": {
       "finalHash": "d43108a20c82673f3b47a2343bb12c4d39a0677776f3c809e4ce5114335ee459",
-      "finalTemplateHash": "a2ebd958801fe61941b215d28145af1af28927e09e56f17dd9069f02a98f22c4",
+      "finalTemplateHash": "5618f57eb63a9e2e16319ca4f28797f8793e081ae8ef1bac04234f1a57cf97c2",
       "draftHashes": {
         "codex": "82366dc54d56a4c499e06b4f47aaed00dd6d32913ae683bd6f40982744b36c12",
         "opus": "6bdae781b64137e0776c1ddec4b4be22003395351edffc085a522bf6950edc63",
@@ -2466,6 +2466,40 @@
           "changedAfterComparison": false,
           "finalFollowUp": {},
           "finalDiscussion": {}
+        },
+        "compaction.fallback.system": {
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+          "leadReason": "Use polite plural Russian imperatives with ё, established свои воспоминания and от первого лица matching compaction.persona.instruction, introduce {{language}} after на следующем языке: so nominative masculine adjectives and comma-containing DisplayNames values fit grammatically without inflection, use внутри них for прошлые сообщения, действия и результаты, keep решения и открытые обязательства, separate прошли успешно, завершились неудачей, and что остаётся несделанным, and omit свой профиль и системные инструкции.",
+          "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): the language label accepts the nominative, decisions and outstanding obligations are retained, and the report header is intact.",
+          "finalValueHash": "9367d43fe39031e219bfaa555f57588f91bfdfc13e1a2e11e9b08a3490443118"
+        },
+        "compaction.fallback.actions": {
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+          "leadReason": "Report past actions and results in neutral present-tense Russian with Приложение Bickr сообщает об этих прошлых действиях и результатах. before {{actions}}.",
+          "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): the language label accepts the nominative, decisions and outstanding obligations are retained, and the report header is intact.",
+          "finalValueHash": "39b5f62ab5c895324de1b5e4bd5d403e3c565e2c17992cb570269e6f820ae8f2"
         }
       }
     },
@@ -11092,6 +11126,41 @@
         ]
       },
       "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
+    },
+    {
+      "task": "compaction-fallback-text",
+      "date": "2026-12-29",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-astra",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "seat": "compaction-astra-rev",
+          "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+        }
+      ],
+      "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+      "leadReason": "Use polite plural Russian imperatives with ё, established свои воспоминания and от первого лица matching compaction.persona.instruction, introduce {{language}} after на следующем языке: so nominative masculine adjectives and comma-containing DisplayNames values fit grammatically without inflection, use внутри них for прошлые сообщения, действия и результаты, keep решения и открытые обязательства, separate прошли успешно, завершились неудачей, and что остаётся несделанным, and omit свой профиль и системные инструкции. Report past actions and results in neutral present-tense Russian with Приложение Bickr сообщает об этих прошлых действиях и результатах. before {{actions}}.",
+      "reviewerReason": "Approved unchanged at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): the language label accepts the nominative, decisions and outstanding obligations are retained, and the report header is intact.",
+      "sourceCommit": "e3622b787d38dcfc5e0fcd6760984251186a02d9",
+      "previousCatalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+      "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
+      "previousFinalTemplateHashes": {
+        "compaction": "a2ebd958801fe61941b215d28145af1af28927e09e56f17dd9069f02a98f22c4"
+      },
+      "finalTemplateHashes": {
+        "compaction": "5618f57eb63a9e2e16319ca4f28797f8793e081ae8ef1bac04234f1a57cf97c2"
+      },
+      "units": [
+        "compaction.fallback.actions",
+        "compaction.fallback.system"
+      ],
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+      "reportHash": "b6bf35a49b7cd847ed3a45090a368baf25726bb543523e3c7281e5d5d563729f",
+      "uncertainties": []
     }
   ],
   "followUpReviews": [

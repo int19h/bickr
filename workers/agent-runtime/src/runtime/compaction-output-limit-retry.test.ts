@@ -1,13 +1,18 @@
+import { readFileSync } from 'node:fs';
+import type { SQLInputValue } from 'node:sqlite';
+import { URL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { localizedText } from '@bickr/shared/model';
 import { modelContextWindowTokensForModel } from '@bickr/shared/openrouter-model-capabilities';
 import { defaultTickSettings } from '@bickr/shared/repository';
 import { parseLanguageTag } from '@bickr/shared/validation';
-import { ownerFacingCompactionOutputLimitMessage } from '@bickr/shared/runtime-errors';
+import { ownerFacingFallbackMessage } from '@bickr/shared/runtime-errors';
 import { BotRuntime, runFailurePause, runtimeSchema } from './bot-runtime';
 import { providerCompactionToolName, type ProviderCompactionMode } from '../compaction/engine';
 import { estimateChatMessagesTokens, estimateTextTokensWithCalibration } from '../compaction/limits';
-import { runtimeErrorCause } from '../errors';
+import { CompactionReasoningRefusalError, runtimeErrorCause } from '../errors';
+import { fallbackDispatchAvailable, quotedCompactionHistory } from '../compaction/fallback';
+import { manualCompactionError } from './manual-compaction-errors';
 import { providerCompactionSummaryProperty } from '../prompt-and-tools';
 import type { LocalizedProviderSettings } from '../provider-requests';
 import { RuntimeMessageStore } from './message-store';
@@ -32,12 +37,15 @@ const configuredSummaryLimit = 1_760 + 512;
 let storage: RuntimeTestStorage;
 let store: RuntimeMessageStore;
 let tickSettings: NonNullable<RuntimeBotDocument['tickSettings']>;
-beforeEach(() => {
-	vi.mocked(modelContextWindowTokensForModel).mockReturnValue(1_000_000);
-	tickSettings = { ...defaultTickSettings, contextWindowTokens };
+function openStorage() {
 	storage = createRuntimeTestStorage();
 	storage.database.exec(runtimeSchema);
 	store = new RuntimeMessageStore(storage);
+}
+beforeEach(() => {
+	vi.mocked(modelContextWindowTokensForModel).mockReturnValue(1_000_000);
+	tickSettings = { ...defaultTickSettings, contextWindowTokens };
+	openStorage();
 });
 afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); storage.database.close(); });
 
@@ -53,6 +61,8 @@ function participant(): RuntimeBotDocument {
 }
 
 type SentRequest = {
+	model: string;
+	session_id?: string;
 	messages: ChatMessage[];
 	max_completion_tokens: number;
 	reasoning?: { effort: string; exclude: boolean };
@@ -64,17 +74,18 @@ type Provider = {
 	reasoningTokens?: number;
 	summaryLength?: number;
 	nativeOnly?: boolean;
-	onRequest?: (request: number) => Response | Promise<Response> | void;
+	onRequest?: (request: number, sent: SentRequest, rawBody: string, endpoint: string) => Response | Promise<Response> | void;
 };
 
 /** Runs the real compaction request, its checks and its log. The provider stops a reply that needs more than the request allows. */
 function harness({ neededTokens, reasoningTokens = 0, summaryLength = 9_000, nativeOnly = false, onRequest }: Provider,
 	requestSettings: LocalizedProviderSettings = settings) {
 	const requests: SentRequest[] = [];
-	vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-		const request: SentRequest = JSON.parse(String(init?.body));
+	vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
+		const body = String(init?.body);
+		const request: SentRequest = JSON.parse(body);
 		requests.push(request);
-		const override = onRequest?.(requests.length);
+		const override = onRequest?.(requests.length, request, body, String(input));
 		if (override) return override;
 		const limited = request.max_completion_tokens < neededTokens;
 		const completion = Math.min(neededTokens, request.max_completion_tokens);
@@ -82,7 +93,7 @@ function harness({ neededTokens, reasoningTokens = 0, summaryLength = 9_000, nat
 		// A provider can return complete-looking JSON alongside its limit signal.
 		const summary = JSON.stringify({ [providerCompactionSummaryProperty]: 'n'.repeat(summaryLength) });
 		return Response.json({
-			id: 'gen', model,
+			id: 'gen', model: request.model,
 			choices: [{
 				finish_reason: limited && !nativeOnly ? 'length' : tool ? 'tool_calls' : 'stop',
 				native_finish_reason: limited && nativeOnly ? 'max_output_tokens' : 'completed',
@@ -100,6 +111,7 @@ function harness({ neededTokens, reasoningTokens = 0, summaryLength = 9_000, nat
 		state: { storage }, env: {}, liveness: { progress: vi.fn(), stream: vi.fn() },
 		renewProgressLease: vi.fn(), broadcast: vi.fn(), broadcastControl: vi.fn(), beforeProviderDispatch: (dispatch?: () => void) => dispatch?.(),
 		botWithCurrentRuntimeBudget: async (bot: RuntimeBotDocument) => bot,
+		providerUsageProviderName: async () => null,
 		textTokenCalibration: () => calibration,
 	});
 	const controller = new AbortController();
@@ -187,13 +199,13 @@ describe('compaction enlargement lifecycle', () => {
 	it('sends one larger request only and then fails', async () => {
 		const seqs = stuckHistory();
 		const { run, limits } = harness({ neededTokens: 30_000 });
-		await expect(run.prompt_budget()).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
+		await expect(run.prompt_budget()).rejects.toMatchObject({ disposition: 'off', originalError: { originalError: { kind: 'provider_compaction_output_limit' } } });
 		expect(limits()).toEqual([configuredSummaryLimit, contextWindowTokens / 2]);
 		for (const seq of seqs) expect(compactedBy(seq)).toBeNull();
 		expect(sessions()).toEqual([expect.objectContaining({ outcome: { kind: 'failed', error: expect.objectContaining({ issue: 'provider_compaction_output_limit' }) } })]);
 		expect(loggedLimits()).toEqual(limits());
 		expect(lastCompactionEvent()).toMatchObject({
-			status: 'failed', error: ownerFacingCompactionOutputLimitMessage('length', 'completed'),
+			status: 'failed', error: ownerFacingFallbackMessage('off', { kind: 'provider_compaction_output_limit', finishReason: 'length', nativeFinishReason: 'completed' }),
 			compactionMaxCompletionTokens: contextWindowTokens / 2,
 		});
 	});
@@ -202,13 +214,13 @@ describe('compaction enlargement lifecycle', () => {
 		stuckHistory();
 		const { run, requests, limits } = harness({ neededTokens: 30_000 });
 		// With a large context, half of the configured window is the limit.
-		await expect(run.prompt_budget()).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
+		await expect(run.prompt_budget()).rejects.toMatchObject({ disposition: 'off', originalError: { originalError: { kind: 'provider_compaction_output_limit' } } });
 		const inputAndMargin = requestInputAndMargin(requests[0]!);
 		vi.mocked(modelContextWindowTokensForModel).mockReturnValue(inputAndMargin + 12_000);
-		await expect(run.prompt_budget()).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
+		await expect(run.prompt_budget()).rejects.toMatchObject({ disposition: 'off', originalError: { originalError: { kind: 'provider_compaction_output_limit' } } });
 		// Exactly as much room as the first request is insufficient.
 		vi.mocked(modelContextWindowTokensForModel).mockReturnValue(inputAndMargin + configuredSummaryLimit);
-		await expect(run.prompt_budget()).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
+		await expect(run.prompt_budget()).rejects.toMatchObject({ disposition: 'off', originalError: { originalError: { kind: 'provider_compaction_output_limit' } } });
 		expect(limits()).toEqual([configuredSummaryLimit, contextWindowTokens / 2, configuredSummaryLimit, 12_000, configuredSummaryLimit]);
 	});
 
@@ -251,7 +263,7 @@ describe('compaction enlargement lifecycle', () => {
 		reply('Large turn. ' + 'x'.repeat(112_000));
 		const { requests, run, limits } = harness({ neededTokens: 3_000 },
 			{ ...settings, model: 'minimax/minimax-m2.5', compactionMode: 'structured_output' });
-		await expect(run.manual()).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
+		await expect(run.manual()).rejects.toMatchObject({ disposition: 'off', originalError: { originalError: { kind: 'provider_compaction_output_limit' } } });
 		expect(requestInputAndMargin(requests[0]!)).toBeGreaterThan(65_536);
 		expect(limits()).toEqual([1]);
 	});
@@ -308,7 +320,7 @@ describe('compaction enlargement lifecycle', () => {
 			expect(compactedBy(seq)).not.toBeNull();
 		}
 		const later = reply('later turn '.repeat(7_000));
-		await expect(run[path](visit)).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
+		await expect(run[path](visit)).rejects.toMatchObject({ disposition: 'off', originalError: { originalError: { kind: 'provider_compaction_output_limit' } } });
 		expect(limits()).toEqual([
 			configuredSummaryLimit, contextWindowTokens / 2,
 			configuredSummaryLimit, contextWindowTokens / 2,
@@ -325,7 +337,7 @@ describe('compaction enlargement lifecycle', () => {
 	it('allows three manual enlargements and keeps the committed summaries when the fourth batch fails', async () => {
 		const seqs = [1, 2, 3, 4].map(turn => reply(`turn ${turn} ` + 'x'.repeat(88_000)));
 		const { run, limits } = harness({ neededTokens: 9_000 });
-		await expect(run.manual()).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
+		await expect(run.manual()).rejects.toMatchObject({ disposition: 'off', originalError: { originalError: { kind: 'provider_compaction_output_limit' } } });
 		expect(limits()).toEqual([
 			configuredSummaryLimit, contextWindowTokens / 2,
 			configuredSummaryLimit, contextWindowTokens / 2,
@@ -342,7 +354,7 @@ describe('compaction enlargement lifecycle', () => {
 			if (request === 2) store.softDeleteLoopMessage(summary!);
 		} });
 		const allowance = { remaining: 3 };
-		await expect(run.prompt_budget(allowance)).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
+		await expect(run.prompt_budget(allowance)).rejects.toMatchObject({ disposition: 'off', originalError: { originalError: { kind: 'provider_compaction_output_limit' } } });
 		expect(limits()).toEqual([configuredSummaryLimit, contextWindowTokens / 2, configuredSummaryLimit]);
 		expect(allowance.remaining).toBe(2);
 		expect(compactedBy(turn!)).toBeNull();
@@ -403,5 +415,386 @@ describe('compaction enlargement lifecycle', () => {
 		await expect(run.prompt_budget()).rejects.toMatchObject({ originalError: { kind: 'provider_request', status: 400 } });
 		expect(limits()).toEqual([configuredSummaryLimit]);
 		expect(lastCompactionEvent().error).not.toContain('Reset loop');
+	});
+});
+
+describe('fallback summary model', () => {
+	const destination = 'minimax/minimax-m2.5';
+	const fallbackSettings = { ...settings, model: destination, prefillRequest: { kind: 'explicit', enabled: false } } satisfies LocalizedProviderSettings;
+	const installFallback = (runtime: ReturnType<typeof harness>['runtime'], window = 32_000, output = 6_000) => {
+		runtime.resolveCompactionFallback = vi.fn(async () => ({ kind: 'ready', target: {
+			settings: fallbackSettings, reasoning: runtime.compactionReasoningForSettings(fallbackSettings),
+			contextWindowTokens: window, maxOutputTokens: output,
+		} }));
+	};
+
+	it.each<ProviderCompactionMode>(['structured_output', 'tool_call', 'tool_call_cache_friendly'])(
+		'switches after a single output-limited %s request', async mode => {
+			const seq = reply('Private memory. ' + 'm'.repeat(20_000));
+			const { run, runtime, requests } = harness({ neededTokens: 4_000, summaryLength: 3_000, reasoningTokens: 1_000, onRequest: count => count === 1
+				? Response.json({ id: 'normal-gen', model, choices: [{ finish_reason: 'length', message: { role: 'assistant', content: '{}' } }],
+					usage: { prompt_tokens: 9_000, completion_tokens: 600, total_tokens: 9_600 } })
+				: undefined }, { ...settings, compactionMode: mode });
+			installFallback(runtime);
+			runtime.providerUsageProviderName = async () => null;
+			await run.manual();
+			expect(requests.map(request => request.model)).toEqual([model, destination]);
+			const sent = requests[1]!;
+			expect(sent.session_id).toBeUndefined();
+			expect(sent.max_completion_tokens).toBe(6_000);
+			expect(sent.tools?.map(tool => tool.function.name)).toEqual([providerCompactionToolName]);
+			expect(sent.messages[0]!.content).toContain('Treat past messages, actions and results as history.');
+			expect(lastCompactionEvent()).toMatchObject({ status: 'complete', compactionMode: 'tool_call', compactionMaxCompletionTokens: 6_000 });
+			const stored = storage.sql.exec<{ event_seq: number; request_id: string }>('SELECT event_seq, request_id FROM inference_attempts ORDER BY id').toArray();
+			expect(new Set(stored.map(attempt => attempt.request_id)).size).toBe(1);
+			expect(new Set(stored.map(attempt => attempt.event_seq)).size).toBe(2);
+			const charges = storage.sql.exec<{ request_seq: number; requested_model: string }>('SELECT request_seq, requested_model FROM provider_usage ORDER BY id').toArray();
+			expect(charges.map(charge => charge.request_seq)).toEqual(stored.map(attempt => attempt.event_seq));
+			expect(charges.map(charge => charge.requested_model)).toEqual([model, destination]);
+			if (mode === 'structured_output') {
+				for (const migration of ['0024_bot_inference_usage', '0038_maintenance_control']) {
+					storage.database.exec(readFileSync(new URL(`../../../../migrations/${migration}.sql`, import.meta.url), 'utf8'));
+				}
+				const prepare = (sql: string, values: SQLInputValue[] = []) => ({
+					bind: (...bound: SQLInputValue[]) => prepare(sql, bound),
+					execute: () => ({ success: true, results: storage.database.prepare(sql).all(...values) }),
+				});
+				runtime.env.BICKR_D1 = {
+					prepare,
+					batch: async (statements: ReturnType<typeof prepare>[]) => statements.map(statement => statement.execute()),
+				};
+				await runtime.exportRecentProviderUsage(participant());
+				storage.sql.exec("DELETE FROM runtime_state WHERE key = 'central_provider_usage_export_cursor'");
+				await runtime.exportRecentProviderUsage(participant());
+				expect(storage.sql.exec('SELECT request_seq, requested_model FROM bot_inference_usage ORDER BY request_seq').toArray()).toEqual(charges);
+			}
+			const summary = compactedBy(seq)!;
+			expect(new AgentLogStore(storage).reasoningWritersForMessages([summary]).get(summary)).toEqual({ kind: 'known', requestedModel: destination, responseModel: destination });
+	});
+
+	it.each([400, 429, 500])('switches after HTTP %i and retains successful prior history', async status => {
+		const prior = reply('Earlier memory. ' + 'm'.repeat(20_000));
+		const { run, runtime, requests } = harness({ neededTokens: 1_000, summaryLength: 3_000, onRequest: count =>
+			count === 1 ? Response.json({ error: { message: 'Provider failed' } }, { status }) : undefined });
+		installFallback(runtime);
+		await run.manual();
+		expect(requests.map(request => request.model)).toEqual([model, destination]);
+		expect(compactedBy(prior)).not.toBeNull();
+	});
+
+	it.each([401, 402, 403])('surfaces HTTP %i without switching', async status => {
+		reply('Private memory. ' + 'm'.repeat(20_000));
+		const { run, runtime, requests } = harness({ neededTokens: 1_000, onRequest: () => Response.json({ error: { message: 'Denied' } }, { status }) });
+		installFallback(runtime);
+		await expect(run.manual()).rejects.toMatchObject({ originalError: { status } });
+		expect(requests.map(request => request.model)).toEqual([model]);
+	});
+
+	it('admits a visit after a longer fallback summary makes it need a fourth batch', async () => {
+		const turns = Array.from({ length: 12 }, (_, index) => reply(`Conversation ${index}. ` + 'x'.repeat(9_100)));
+		const { run, runtime, requests } = harness({ neededTokens: 1_300, summaryLength: 2_300, onRequest: (count, request) => {
+			if (count === 1) return Response.json({ choices: [{ message: { role: 'assistant', content: 'not-json' } }] });
+			if (request.model === destination) {
+				return Response.json({ choices: [{ finish_reason: 'tool_calls', message: { role: 'assistant', tool_calls: [{
+					id: 'summary', type: 'function', function: { name: providerCompactionToolName,
+						arguments: JSON.stringify({ [providerCompactionSummaryProperty]: 's'.repeat(3_800) }) },
+				}] } }] });
+			}
+		} });
+		installFallback(runtime, 65_536, 16_000);
+
+		await expect(run.prompt_budget()).resolves.toMatchObject({ allowedPromptTokens: 32_000 });
+		expect(sessions()).toHaveLength(4);
+		expect(requests.map(request => request.model)).toEqual([model, destination, model, model, model]);
+		expect(turns.filter(seq => compactedBy(seq) !== null)).toHaveLength(11);
+	});
+
+	it('returns to release 1 when no complete group fits the fallback window', async () => {
+		stuckHistory();
+		const { run, runtime, requests } = harness({ neededTokens: 9_000 });
+		installFallback(runtime, 4_000, 1_000);
+		await run.manual();
+		expect(requests.map(request => request.model)).toEqual([model, model]);
+		expect(requests[1]!.max_completion_tokens).toBe(contextWindowTokens / 2);
+	});
+
+	it('keeps three admission batches intact for ordinary schema repair with a 10,000-token fallback', async () => {
+		const turns = Array.from({ length: 11 }, (_, index) => reply(`Conversation ${index} ` + 'x'.repeat(8_000)));
+		const { run, runtime, requests } = harness({ neededTokens: 1_300, summaryLength: 2_300, onRequest: (_count, request) => {
+			if (request.model === model && (request.messages.at(-1)?.content?.length ?? 0) > 400) {
+				return Response.json({ model, choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'not-json' } }] });
+			}
+		} });
+		installFallback(runtime, 10_000, 2_048);
+		await expect(run.prompt_budget()).resolves.toMatchObject({ allowedPromptTokens: 32_000 });
+		expect(requests.map(request => request.model)).toEqual(Array(6).fill(model));
+		expect(turns.filter(seq => compactedBy(seq) !== null)).toHaveLength(9);
+	});
+
+	it('enlarges the ordinary request rather than replacing only the earlier summary', async () => {
+		const seqs = stuckHistory();
+		const { run, runtime, requests, limits } = harness({ neededTokens: 9_000 });
+		installFallback(runtime, 16_384, 4_096);
+		await run.prompt_budget();
+		expect(requests.map(request => request.model)).toEqual([model, model]);
+		expect(limits()).toEqual([configuredSummaryLimit, contextWindowTokens / 2]);
+		expect(seqs.map(compactedBy)).toEqual([expect.any(Number), expect.any(Number)]);
+	});
+
+	it('keeps a short final turn with earlier history during Compact chat', async () => {
+		const seqs = [reply('Long conversation. ' + 'x'.repeat(8_000)), reply('I will check back in a few minutes.' + 'x'.repeat(1_000))];
+		const { run, runtime, requests } = harness({ neededTokens: 1_200, summaryLength: 1_300, onRequest: count => count === 1
+			? Response.json({ model, choices: [{ finish_reason: 'stop', message: { role: 'assistant', content: 'not-json' } }] })
+			: undefined });
+		installFallback(runtime, 8_192, 2_048);
+		await run.manual();
+		expect(requests.map(request => request.model)).toEqual([model, model]);
+		expect(requests.every(request => request.messages.some(message => message.content?.startsWith('I will check back')))).toBe(true);
+		expect(compactedBy(seqs[0]!)).not.toBeNull();
+		expect(compactedBy(seqs[0]!)).toBe(compactedBy(seqs[1]!));
+	});
+
+	it.each([
+		{ status: 200, code: 402, type: 'payment_required', metadata: { error_type: 'payment_required' } },
+		{ status: 400, code: 'insufficient_quota', type: 'generic_error', metadata: { error_type: 'generic_error' } },
+		{ status: 200, code: 400, type: 'invalid_api_key', metadata: { error_type: 'generic_error' } },
+		{ status: 200, code: 'permission_denied', type: 'generic_error', metadata: { error_type: 'generic_error' } },
+	])('keeps upstream denial $code/$type in HTTP $status on the normal route', async ({ status, code, type, metadata }) => {
+		reply('Long conversation. ' + 'x'.repeat(9_000));
+		const { run, runtime, requests } = harness({ neededTokens: 1_200, summaryLength: 1_300, onRequest: count => count === 1
+			? Response.json({ error: { code, type, message: 'Access denied', metadata } }, { status })
+			: undefined });
+		installFallback(runtime);
+		if (status === 200 && typeof code === 'string') {
+			// The native code blocks a switch. The ordinary 502 retry still runs.
+			await run.manual();
+			expect(requests.map(request => request.model)).toEqual([model, model]);
+		} else {
+			await expect(run.manual()).rejects.toMatchObject({ originalError: { providerError: { errorType: metadata.error_type } } });
+			expect(requests.map(request => request.model)).toEqual([model]);
+		}
+	});
+
+	it('rejects a fallback summary longer than the history visible to the ordinary model', async () => {
+		const muse = { ...settings, model: 'meta/muse-ember-1.1', compactionMode: 'structured_output' as const };
+		const prior = store.appendLoopMessage(testResultContext, 'earlier', {
+			role: 'assistant', content: 'Earlier conversation. ' + 'x'.repeat(600), reasoning: 'Private thinking. '.repeat(320),
+		}, 'provider_response').seq;
+		const { run, runtime, requests } = harness({ neededTokens: 800, summaryLength: 950, onRequest: (_count, request) => request.model === muse.model
+			? Response.json({ error: { message: 'Provider refused the request' } }, { status: 400 })
+			: undefined }, muse);
+		installFallback(runtime);
+		await expect(run.manual()).rejects.toMatchObject({ disposition: 'failed' });
+		expect(requests.map(request => request.model)).toEqual([muse.model, destination]);
+		expect(requests.every(request => !JSON.stringify(request.messages).includes('Private thinking.'))).toBe(true);
+		expect(compactedBy(prior)).toBeNull();
+	});
+
+	it('uses the participant language in fallback summaries', async () => {
+		reply('Long conversation. ' + 'x'.repeat(9_000));
+		const { runtime, requests, signal } = harness({ neededTokens: 1_100, summaryLength: 1_300, onRequest: count => count === 1
+			? Response.json({ error: { message: 'Provider failed' } }, { status: 500 })
+			: undefined });
+		installFallback(runtime);
+		await runtime.compactLoopMessageRowsInBatches(testResultContext, { ...participant(), language: parseLanguageTag('es') },
+			settings, 'next', signal, store.activeLoopMessageRows(), 'manual', {});
+		expect(requests[1]!.messages[0]!.content).toContain('Write your memory in es in the first person.');
+	});
+
+	it('discards a stale fallback reply and resolves the destination once', async () => {
+		const deleted = reply('Deleted memory. ' + 'd'.repeat(10_000));
+		const survivor = reply('Surviving memory. ' + 's'.repeat(14_000));
+		const { run, runtime, requests } = harness({ neededTokens: 1_000, summaryLength: 2_500, onRequest: count => {
+			if (count === 1) return Response.json({ error: { message: 'Provider failed' } }, { status: 500 });
+			if (count === 2) store.softDeleteLoopMessage(deleted);
+		} });
+		installFallback(runtime);
+		await run.manual();
+		expect(requests.map(request => request.model)).toEqual([model, destination, model]);
+		expect(runtime.resolveCompactionFallback).toHaveBeenCalledOnce();
+		expect(requests[2]!.messages.map(message => message.content).join(' ')).not.toContain('Deleted memory.');
+		expect(compactedBy(deleted)).toBeNull();
+		expect(compactedBy(survivor)).not.toBeNull();
+	});
+
+	it('switches once after the normal request reaches its sixty-second deadline', async () => {
+		vi.useFakeTimers();
+		reply('Private memory. ' + 'm'.repeat(20_000));
+		const { run, runtime, requests } = harness({ neededTokens: 1_000, summaryLength: 2_500, onRequest: count =>
+			count === 1 ? new Promise<Response>(() => {}) : undefined });
+		installFallback(runtime);
+		const pending = run.manual();
+		await vi.waitFor(() => expect(requests).toHaveLength(1));
+		await vi.advanceTimersByTimeAsync(59_000);
+		expect(requests).toHaveLength(1);
+		await vi.advanceTimersByTimeAsync(1_000);
+		await pending;
+		expect(requests.map(request => request.model)).toEqual([model, destination]);
+	});
+
+	it('does not learn a new reasoning floor from the fallback provider', async () => {
+		reply('Private memory. ' + 'm'.repeat(20_000));
+		const { run, runtime, requests } = harness({ neededTokens: 1_000, onRequest: count => Response.json({ error: { message: 'Provider failed' } }, { status: count <= 2 ? 500 : 400 }) });
+		const targetReasoning = runtime.compactionReasoningForSettings(fallbackSettings);
+		runtime.resolveCompactionFallback = async () => ({ kind: 'ready', target: {
+			settings: fallbackSettings, contextWindowTokens: 32_000, maxOutputTokens: 6_000,
+			reasoning: { ...targetReasoning, selection: { kind: 'reasoning_disabled' }, runtimeFallback: { kind: 'unknown_model', selection: { kind: 'model_default' } } },
+		} });
+		runtime.unknownModelCompactionReasoningFailure = vi.fn(() => ({ kind: 'reasoning_rejected' }));
+		await expect(run.manual()).rejects.toMatchObject({ disposition: 'failed' });
+		expect(requests.map(request => request.model)).toEqual([model, destination, model]);
+		expect(runtime.unknownModelCompactionReasoningFailure).not.toHaveBeenCalled();
+	});
+
+	it('uses the terminal normal failure when neither model succeeds', async () => {
+		const seq = reply('Private memory. ' + 'm'.repeat(20_000));
+		const { run, runtime, requests } = harness({ neededTokens: 45_000 });
+		installFallback(runtime);
+		const error = await run.manual().catch((failure: unknown) => failure);
+		expect(requests.map(request => request.model)).toEqual([model, destination, model]);
+		expect(runtimeErrorCause(error)).toMatchObject({
+			kind: 'provider_compaction_request', fallback: 'failed',
+			cause: { kind: 'provider_compaction_request', cause: { kind: 'provider_compaction_output_limit' } },
+		});
+		expect(manualCompactionError(error)).toMatchObject({ status: 422, message: expect.stringContaining('The fallback model could not finish a usable summary.') });
+		expect(runFailurePause(error)).toBeNull();
+		expect(compactedBy(seq)).toBeNull();
+	});
+
+	it('skips the normal request when its reasoning selection is refused', async () => {
+		reply('Private memory. ' + 'm'.repeat(20_000));
+		const { run, runtime, requests } = harness({ neededTokens: 1_000, summaryLength: 2_500 });
+		const resolveReasoning = runtime.compactionReasoningForSettings.bind(runtime);
+		runtime.compactionReasoningForSettings = (selected: LocalizedProviderSettings) => {
+			if (selected.model === model) throw new CompactionReasoningRefusalError(
+				{ kind: 'no_supported_effort', required: { kind: 'explicit_effort', effort: 'high' }, supportedEfforts: [] },
+				resolveReasoning(selected).provenance,
+			);
+			return resolveReasoning(selected);
+		};
+		installFallback(runtime);
+		await run.manual();
+		expect(requests.map(request => request.model)).toEqual([destination]);
+		expect(lastCompactionEvent().inferenceAttribution.model).toBe(destination);
+	});
+
+	it('reports unavailable at the dispatch cap without logging a fallback send', async () => {
+		stuckHistory();
+		const { run, runtime, requests } = harness({ neededTokens: 30_000 });
+		installFallback(runtime, 80_000, 10_000);
+		const allowance = { remaining: 3, fallbackBudget: { firstAt: Date.now(), sends: 3 } };
+		const error = await run.prompt_budget(allowance).catch((failure: unknown) => failure);
+		expect(runtimeErrorCause(error)).toMatchObject({ fallback: 'unavailable' });
+		expect(requests.some(request => request.model === destination)).toBe(false);
+		expect(loggedLimits()).toEqual(requests.map(request => request.max_completion_tokens));
+		expect(lastCompactionEvent().error).toContain('Bickr could not use the summary fallback.');
+	});
+
+	it.each(['billing', 'truncated', 'cap', 'deadline'] as const)('shrinks on the normal route after a %s fallback', async kind => {
+		const seqs = [1, 2, 3, 4].map(turn => reply(`Turn ${turn}. ${'x'.repeat(12_000)}`));
+		const { requests, runtime, signal } = harness({
+			neededTokens: 9_000, summaryLength: 2_000,
+			onRequest: (_count, sent) => sent.model === destination && kind === 'billing'
+				? Response.json({ error: { message: 'No credit' } }, { status: 402 }) : undefined,
+		});
+		installFallback(runtime);
+		const allowance = { remaining: 3, fallbackBudget: kind === 'cap' ? { firstAt: Date.now(), sends: 3 }
+			: kind === 'deadline' ? { firstAt: Date.now() - 180_001, sends: 1 } : undefined };
+		await runtime.compactLoopMessageRows(testResultContext, participant(), settings, 'next', signal, store.activeLoopMessageRows(), 'auto',
+			{ compactionOverBudgetFallback: true }, undefined, undefined, allowance);
+		const normalTurns = requests.filter(request => request.model === model)
+			.map(request => request.messages.filter(message => message.content?.startsWith('Turn ')).length);
+		expect(normalTurns).toEqual([4, 2, 1, 1]);
+		expect(requests.filter(request => request.model === destination)).toHaveLength(kind === 'billing' || kind === 'truncated' ? 1 : 0);
+		expect(seqs.map(seq => compactedBy(seq) !== null)).toEqual([true, false, false, false]);
+		expect(loggedLimits()).toEqual(requests.map(request => request.max_completion_tokens));
+	});
+
+	const normalFailures = [
+		['malformed answer', () => Response.json({ choices: [{ message: { content: 'not-json' } }] })],
+		['truncated answer', () => new Response('{"choices":[{"message":')],
+		['429 with routing', () => Response.json({ error: { code: 429, metadata: { provider_name: 'Example' } } }, { status: 429 })],
+		['500', () => new Response('Provider error', { status: 500 })],
+		['503', () => new Response('Provider unavailable', { status: 503 })],
+		['timeout', () => new Promise<Response>(() => {})],
+		['empty answer', () => Response.json({ choices: [{ message: { content: '' } }] })],
+		['output limit', () => Response.json({ choices: [{ finish_reason: 'length', message: { content: '{}' } }] })],
+		['non-reducing answer', () => Response.json({ choices: [{ message: {
+			content: JSON.stringify({ [providerCompactionSummaryProperty]: 'n'.repeat(4_000) }),
+		} }] })],
+	] as const;
+
+	it.each(normalFailures)('preserves normal sends, delays and routing after a %s', async (reason, fail) => {
+		vi.spyOn(Math, 'random').mockReturnValue(0.5);
+		const clock = Date.parse('2026-12-28T00:00:00Z');
+		const traces = [];
+		for (const variant of ['off', 'fails', 'cap', 'deadline'] as const) {
+			vi.useFakeTimers();
+			vi.setSystemTime(clock);
+			if (variant !== 'off') {
+				storage.database.close();
+				openStorage();
+			}
+			const turns = reason === 'output limit' ? 2 : 1;
+			for (let index = 0; index < turns; index++) reply(`Turn ${index}. ` + 'x'.repeat(reason === 'non-reducing answer' ? 3_200 : 10_000));
+			const normal: { body: string; endpoint: string; at: number }[] = [];
+			const routedSettings = { ...settings, providerRouting: { ignore: ['Owner choice'] } };
+			const { requests, runtime, signal } = harness({ neededTokens: 800, summaryLength: 1_300, onRequest: (_count, request, body, endpoint) => {
+				if (request.model === destination) return new Response('The key has no credit', { status: 402 });
+				normal.push({ body, endpoint, at: Date.now() - clock });
+				if (normal.length === 1) {
+					// A deadline can expire after the normal request was dispatched.
+					vi.setSystemTime(clock + 1);
+					return fail();
+				}
+			} }, routedSettings);
+			if (variant !== 'off') installFallback(runtime, 65_536, 16_000);
+			const allowance = { remaining: 3, fallbackBudget: variant === 'cap' ? { firstAt: clock, sends: 3 }
+				: variant === 'deadline' ? { firstAt: clock - 180_000, sends: 1 } : undefined };
+			const pending = runtime.compactLoopMessageRows(testResultContext, participant(), routedSettings,
+				'next', signal, store.activeLoopMessageRows(), 'auto', { compactionOverBudgetFallback: true }, undefined, undefined, allowance)
+				.then((rows: unknown[]) => rows.length, (error: unknown) => error);
+			await vi.waitFor(() => expect(normal.length).toBeGreaterThan(0));
+			await vi.runAllTimersAsync();
+			const result = await pending;
+			if (typeof result !== 'number') throw result;
+			expect(result).toBeGreaterThan(0);
+			const delays = storage.sql.exec<{ payload_json: string }>("SELECT payload_json FROM events WHERE type = 'provider_retry' ORDER BY seq")
+				.toArray().flatMap(({ payload_json }) => {
+					const { delayMs } = JSON.parse(payload_json);
+					return typeof delayMs === 'number' ? [delayMs] : [];
+				});
+			expect(normal.length).toBeGreaterThan(1);
+			if (reason === '429 with routing') {
+				expect(JSON.parse(normal[1]!.body).provider.ignore).toEqual(['Owner choice', 'Example']);
+			}
+			expect(requests.filter(request => request.model === destination)).toHaveLength(variant === 'fails' ? 1 : 0);
+			traces.push({ normal, delays, result });
+			vi.useRealTimers();
+		}
+		for (const trace of traces.slice(1)) expect(trace).toEqual(traces[0]);
+	});
+
+	it('bounds starts at three sends and 180 seconds from the first send', () => {
+		expect(fallbackDispatchAvailable(undefined, 999_000)).toBe(true);
+		expect(fallbackDispatchAvailable({ firstAt: 1_000, sends: 2 }, 181_000)).toBe(true);
+		expect(fallbackDispatchAvailable({ firstAt: 1_000, sends: 2 }, 181_001)).toBe(false);
+		expect(fallbackDispatchAvailable({ firstAt: 1_000, sends: 3 }, 1_001)).toBe(false);
+	});
+
+	it('quotes only narration, reports and completed actions in order', () => {
+		const result = quotedCompactionHistory(text, [[
+			{ role: 'user', content: 'The Bickr app reports new activity.' },
+			{ role: 'assistant', content: 'I shall read.', reasoning: 'hidden chain', tool_calls: [
+				{ type: 'function', id: 'first', function: { name: 'read', arguments: '{"id":"post"}' } },
+				{ type: 'function', id: 'missing', function: { name: 'ignored', arguments: '{}' } },
+			] },
+			{ role: 'tool', tool_call_id: 'first', content: '{"notes":"remember me"}' },
+		]]);
+		expect(result).toEqual([
+			{ role: 'user', content: 'The Bickr app reports new activity.' },
+			{ role: 'assistant', content: 'I shall read.' },
+			{ role: 'user', content: 'The Bickr app reports these past actions and results.\n[{"tool":"read","arguments":{"id":"post"},"result":{"notes":"remember me"}}]' },
+		]);
 	});
 });

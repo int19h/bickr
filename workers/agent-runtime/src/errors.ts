@@ -179,6 +179,7 @@ export class ProviderRequestError extends Error {
 	readonly transportStatus: number;
 	readonly providerError?: ProviderErrorCause;
 	routingAttempt?: ProviderRoutingAttempt;
+	compactionNativeAccessFields?: { type: unknown; code: unknown };
 	readonly rawResponse?: string;
 	readonly responseId?: string;
 	readonly responseModel?: string;
@@ -203,6 +204,20 @@ export class ProviderRequestError extends Error {
 		this.responseId = options.responseId;
 		this.responseModel = options.responseModel;
 		this.usage = options.usage;
+	}
+}
+
+export class CompactionFallbackFailure extends Error {
+	readonly originalError: unknown;
+	readonly disposition: import('@bickr/shared/runtime-errors').CompactionFallbackDisposition;
+
+	constructor(
+		originalError: unknown,
+		disposition: CompactionFallbackFailure['disposition'],
+	) {
+		super(ownerFacingRuntimeErrorMessage({ kind: 'provider_compaction_request', cause: runtimeErrorCause(originalError), fallback: disposition }), { cause: originalError });
+		this.originalError = originalError;
+		this.disposition = disposition;
 	}
 }
 
@@ -547,6 +562,7 @@ export class ProviderResponseInterruptedError extends Error {
 }
 
 export function runtimeErrorCause(error: unknown): RuntimeErrorCause | string {
+	if (error instanceof CompactionFallbackFailure) return { kind: 'provider_compaction_request', cause: runtimeErrorCause(error.originalError), fallback: error.disposition };
 	if (error instanceof CompactionHistoryChangedError) return { kind: error.kind };
 	if (error instanceof ToolOutcomeUnknownError) {
 		const original = error.originalError;

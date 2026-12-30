@@ -57,6 +57,58 @@ beforeEach(async () => {
 });
 
 describe("inference configuration runtime routes", () => {
+	it("validates and inherits a fallback, then blocks deletion only while directly referenced", async () => {
+		const root = await accountDefaultConfigurationId(ownerId);
+		const destination = await inferenceConfigurationMutations.createCustom(testEnv.BICKR_D1, ownerId, {
+			name: "Summary Model", parentId: root,
+			overrides: { baseUrl: { kind: "value", value: "https://provider.example/v1" } },
+			credential: { mode: "none" },
+		}, now);
+		await translationInferenceLifecycle.enable(testEnv.BICKR_D1, ownerId, now);
+		const fixedTranslation = await routePayload("/inference-configurations/fixed/translation");
+		const translation = fixedTranslation.body.data?.configuration as { id: string; kind: string };
+		expect(translation.kind).toBe("translation");
+		const fallback = { kind: "configuration", configurationId: destination.id, contextWindowTokens: 16_000, maxOutputTokens: 4_000 };
+		const override = (value: unknown) => ({ compactionFallback: { kind: "value", value } });
+		for (const bad of [
+			{ kind: "configuration", configurationId: destination.id },
+			{ ...fallback, configurationId: root },
+			{ ...fallback, configurationId: translation.id },
+			{ ...fallback, configurationId: "cfg_missing" },
+			{ ...fallback, maxOutputTokens: 8_001 },
+			{ ...fallback, ignored: true },
+		]) {
+			const response = await routePayload("/inference-configurations", {
+				method: "POST", body: { name: "Invalid Source", parentId: root, overrides: override(bad) },
+			});
+			expect(response.status).toBe(400);
+		}
+		const self = await routePayload(`/inference-configurations/${destination.id}`, {
+			method: "PATCH", body: { expectedRevision: 1, overrides: override(fallback) },
+		});
+		expect(self.status).toBe(400);
+		const source = await routePayload(`/inference-configurations/${root}`, {
+			method: "PATCH", body: { expectedRevision: 1, overrides: override(fallback) },
+		});
+		expect(source.status).toBe(200);
+		const inherited = await routePayload(`/inference-configurations/${destination.id}`);
+		expect(inherited.body.data?.configuration).toMatchObject({ fields: { compactionFallback: {
+			override: { kind: "inherit" }, effective: fallback, provenance: { configured: { accountDefault: { configurationId: root, depth: 1 } } },
+		} } });
+		const preview = await routePayload(`/inference-configurations/${destination.id}/impact`);
+		expect(preview.status).toBe(200);
+		expect(JSON.stringify(preview.body)).not.toContain("Account default");
+		const remove = () => routePayload(`/inference-configurations/${destination.id}`, { method: "DELETE", body: { expectedRevision: 1 } });
+		const blocked = await remove();
+		expect(blocked.status).toBe(409);
+		expect(JSON.stringify(blocked.body)).toContain("This configuration is a fallback for 1 setting. Change that setting before deleting it. Used by:");
+		expect(JSON.stringify(blocked.body)).toContain("Account default");
+		expect((await routePayload(`/inference-configurations/${root}`, {
+			method: "PATCH", body: { expectedRevision: 2, overrides: { compactionFallback: { kind: "inherit" } } },
+		})).status).toBe(200);
+		expect((await remove()).status).toBe(200);
+	});
+
 	it.each([
 		{ model: "ignored/model" },
 		{ openRouterApiKey: "ignored-secret" },

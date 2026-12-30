@@ -1,3 +1,4 @@
+import { runtimeSchema } from './bot-runtime';
 import { testResultContext } from './result-render-context.test-support';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { BotInferenceSubmissionMessage, BotLoopMessage } from '@bickr/shared/model';
@@ -18,6 +19,7 @@ describe('RuntimeMessageStore', () => {
 
 	beforeEach(() => {
 		storage = createRuntimeTestStorage();
+		storage.database.exec(runtimeSchema);
 		store = new RuntimeMessageStore(storage);
 	});
 

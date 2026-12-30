@@ -1,6 +1,6 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+  "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
   "locale": "ga",
   "status": "approved",
   "leadReason": "Accept best-effort Irish after both requested final discussions and both 28-unit follow-ups. Use standard is gá dom action needs, direct audience wording, explicit persona genitives, dictionary-backed disclaimer notices, singular detached member headers, native JSON adjective order and list punctuation. Keep the maximum ceiling and all conditions. Relative-time digit patterns follow resolved Unicode CLDR and protected identifiers remain opaque. The lead chooses the optional direct relative from Opus.",
@@ -1999,7 +1999,7 @@
     },
     "compaction": {
       "finalHash": "e80d5edeff36de69a2190cd1f57bbe5b4ca213105ca74ca403a1fc75f73a4274",
-      "finalTemplateHash": "ed89f4c2b633757513b3799d74fe0d4b8b0395ea01783a1fd0b501da07b0f988",
+      "finalTemplateHash": "59c35775d44f2d179e1a3da5e37109b798e6f051b85b8ece0a86a638c71afb08",
       "draftHashes": {
         "codex": "84a70c24adb085439448cfd2db040f3c6d56608502b2c5720db8f8c8b1b3b98d",
         "opus": "4825edd46cc027af335b9d0ed3436a83182082d7c9846c03efa77706cc09ab38",
@@ -2544,6 +2544,40 @@
           "changedAfterComparison": false,
           "finalFollowUp": {},
           "finalDiscussion": {}
+        },
+        "compaction.fallback.system": {
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+          "leadReason": "Best-effort Irish translation using singular imperatives under An Caighdeán Oifigiúil, established do chuimhne, sa chéad phearsa, stair, cinntí, do phróifíl, and treoracha córais, introducing {{language}} after sa teanga seo: to avoid initial mutation or vowel-dependent prepositions, using plural iontu for past messages, actions, and results, gealltanais oscailte for open commitments, and separating ar éirigh leo, ar theip orthu, and cad atá fós gan déanamh. Round 2: Adopt verbatim the best-effort Irish replacement specified by codex-astra at 192207a35e56c819e4dc5a4debf4895a168e7182 (Coinnigh na cinntí. Coinnigh na gealltanais atá fós le comhlíonadh.) so commitments are explicitly those still to be fulfilled rather than promises made openly.",
+          "reviewerReason": "At 192207a35e56c819e4dc5a4debf4895a168e7182, codex-astra (gpt-6.3-astra, high) noted that gealltanais oscailte can mean openly made promises and supplied verbatim this exact best-effort replacement text separating Coinnigh na cinntí. and Coinnigh na gealltanais atá fós le comhlíonadh.; the reviewer has not yet read a commit after 192207a35e56c819e4dc5a4debf4895a168e7182.",
+          "finalValueHash": "62ed0cf8345e8a1e14c45c93aa001ee5ac98a220311f210d38da38f35d4f1aa8"
+        },
+        "compaction.fallback.actions": {
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [
+            {
+              "reviewer": "codex-astra",
+              "model": "gpt-6.3-astra",
+              "effort": "high",
+              "seat": "compaction-astra-rev",
+              "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+            }
+          ],
+          "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+          "leadReason": "Best-effort Irish app report header in the present tense with Tuairiscíonn aip Bickr na gníomhartha agus na torthaí seo ón am atá caite. before {{actions}}.",
+          "reviewerReason": "Approved unchanged as best effort at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): aip Bickr has catalog precedent and ón am atá caite places the actions and results in the past.",
+          "finalValueHash": "4bdf0a0e2e43ce9499a97283c91a38ebc1d8311a8bf0ab970a02a23418e371be"
         }
       }
     },
@@ -11736,6 +11770,76 @@
         ]
       },
       "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
+    },
+    {
+      "task": "compaction-fallback-text",
+      "date": "2026-12-29",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "reviewerSessions": [
+        {
+          "reviewer": "codex-astra",
+          "model": "gpt-6.3-astra",
+          "effort": "high",
+          "seat": "compaction-astra-rev",
+          "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+        }
+      ],
+      "reviewedCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+      "leadReason": "Best-effort Irish translation using singular imperatives under An Caighdeán Oifigiúil, established do chuimhne, sa chéad phearsa, stair, cinntí, do phróifíl, and treoracha córais, introducing {{language}} after sa teanga seo: to avoid initial mutation or vowel-dependent prepositions, using plural iontu for past messages, actions, and results, gealltanais oscailte for open commitments, and separating ar éirigh leo, ar theip orthu, and cad atá fós gan déanamh. Best-effort Irish app report header in the present tense with Tuairiscíonn aip Bickr na gníomhartha agus na torthaí seo ón am atá caite. before {{actions}}. Round 2: Adopt verbatim the best-effort Irish replacement specified by codex-astra at 192207a35e56c819e4dc5a4debf4895a168e7182 (Coinnigh na cinntí. Coinnigh na gealltanais atá fós le comhlíonadh.) so commitments are explicitly those still to be fulfilled rather than promises made openly.",
+      "reviewerReason": "Approved unchanged as best effort at 192207a35e56c819e4dc5a4debf4895a168e7182 by codex-astra (gpt-6.3-astra, high): aip Bickr has catalog precedent and ón am atá caite places the actions and results in the past. At 192207a35e56c819e4dc5a4debf4895a168e7182, codex-astra (gpt-6.3-astra, high) noted that gealltanais oscailte can mean openly made promises and supplied verbatim this exact best-effort replacement text separating Coinnigh na cinntí. and Coinnigh na gealltanais atá fós le comhlíonadh.; the reviewer has not yet read a commit after 192207a35e56c819e4dc5a4debf4895a168e7182.",
+      "sourceCommit": "e3622b787d38dcfc5e0fcd6760984251186a02d9",
+      "previousCatalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+      "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
+      "previousFinalTemplateHashes": {
+        "compaction": "ed89f4c2b633757513b3799d74fe0d4b8b0395ea01783a1fd0b501da07b0f988"
+      },
+      "finalTemplateHashes": {
+        "compaction": "59c35775d44f2d179e1a3da5e37109b798e6f051b85b8ece0a86a638c71afb08"
+      },
+      "units": [
+        "compaction.fallback.actions",
+        "compaction.fallback.system"
+      ],
+      "status": "accepted_by_lead",
+      "reviewedDraftCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+      "reportHash": "b6bf35a49b7cd847ed3a45090a368baf25726bb543523e3c7281e5d5d563729f",
+      "uncertainties": [
+        "Irish remains best effort without native-speaker certification. The choice between “gealltanais” and “tiomantais” for outstanding commitments (“na gealltanais atá fós le comhlíonadh”) in compaction.fallback.system remains an open terminology question."
+      ],
+      "draftReview": {
+        "reviewedDraftCommit": "192207a35e56c819e4dc5a4debf4895a168e7182",
+        "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
+        "verdict": "changes_required",
+        "changedUnitsInLocale": [
+          "compaction.fallback.system"
+        ],
+        "reportHash": "b6bf35a49b7cd847ed3a45090a368baf25726bb543523e3c7281e5d5d563729f",
+        "reviewerSessions": [
+          {
+            "reviewer": "codex-astra",
+            "model": "gpt-6.3-astra",
+            "effort": "high",
+            "seat": "compaction-astra-rev",
+            "session": "01a2c463-f8a7-74e0-9f7f-29c72323cde6"
+          }
+        ],
+        "finalTemplateHashes": {
+          "compaction": "89f51a5839beeeceebdf5b3c051f9adaec10c30af3d880eb6d9c472c280fd323"
+        },
+        "finalValueHashes": {
+          "compaction.fallback.system": "2a6a654f34d424996bd759b7466812eff8e9f4c8bf15c6e047daa8a478fb19f5",
+          "compaction.fallback.actions": "4bdf0a0e2e43ce9499a97283c91a38ebc1d8311a8bf0ab970a02a23418e371be"
+        },
+        "resolutions": [
+          {
+            "unit": "compaction.fallback.system",
+            "origin": "review",
+            "changed": true,
+            "resolution": "Adopted verbatim the exact replacement text from codex-astra separating Coinnigh na cinntí. and Coinnigh na gealltanais atá fós le comhlíonadh."
+          }
+        ]
+      }
     }
   ],
   "followUpReviews": [

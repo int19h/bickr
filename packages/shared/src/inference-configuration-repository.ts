@@ -1,3 +1,4 @@
+import { compactionFallbackLimits } from "./compaction-fallback";
 import { isD1UniqueConstraintError } from "./d1-errors";
 import { deterministicId, makeId } from "./ids";
 import {
@@ -1020,16 +1021,17 @@ type BoundedInferenceAncestors = {
 
 /**
  * Loads only the union of the requested page rows and their ancestors. The
- * VALUES seed is bounded by the public page limit, UNION deduplicates shared
- * ancestors, and the 10,001-row sentinel detects a corrupt over-quota graph.
+ * seed is bounded by the page limit or owner quota. UNION deduplicates shared
+ * ancestors, and the sentinel detects a corrupt over-quota graph.
  */
 async function loadBoundedInferenceAncestors(
 	db: D1DatabaseLike,
 	ownerUserId: string,
 	configurationIds: readonly string[],
+	maxSelected = maximumPageSize,
 ): Promise<BoundedInferenceAncestors> {
 	if (configurationIds.length === 0) return { byId: new Map(), displayNames: new Map(), identities: new Map() };
-	if (configurationIds.length > maximumPageSize) {
+	if (configurationIds.length > maxSelected) {
 		throw new InferenceGraphRepositoryError("corrupt_graph", "Inference configuration page exceeds its query bound.");
 	}
 	const result = await db.prepare(
@@ -1354,6 +1356,7 @@ export async function inferenceConfigurationDeleteImpact(
 	ownerUserId: string,
 	configurationId: string,
 	defaults?: BickrInferenceDefaults,
+	checkFallbackReferences = false,
 ): Promise<InferenceDeleteImpact> {
 	await loadInferenceConfigurationPath(db, ownerUserId, configurationId);
 	const snapshot = await loadBoundedOwnerInferenceSnapshot(db, ownerUserId);
@@ -1362,6 +1365,20 @@ export async function inferenceConfigurationDeleteImpact(
 	if (!selected) throw new InferenceGraphRepositoryError("corrupt_graph", "Inference impact selection is missing from the owner snapshot.");
 	if (selected.kind !== "custom" || !selected.parentId) {
 		throw new InferenceGraphRepositoryError("fixed_entry_requires_lifecycle", "Only custom configurations can be deleted independently.");
+	}
+	if (checkFallbackReferences) {
+		const referrers = snapshot.filter(node => {
+			const fallback = node.overrides.compactionFallback;
+			return fallback?.kind === "value" && fallback.value.kind === "configuration" && fallback.value.configurationId === configurationId;
+		});
+		if (referrers.length) {
+			const { displayNames } = await loadBoundedInferenceAncestors(db, ownerUserId, referrers.map(node => node.id), inferenceConfigurationOwnerQuota);
+			const names = referrers.map(node => displayNames.get(node.id)).join(", ");
+			const guidance = referrers.length === 1
+				? "1 setting. Change that setting before deleting it."
+				: `${referrers.length} settings. Change those settings before deleting it.`;
+			throw new RepositoryError("conflict", `This configuration is a fallback for ${guidance} Used by: ${names}.`, 409);
+		}
 	}
 	const dependents = inferenceConfigurationDependents(snapshot, selected.id);
 	const after = new Map(byId);
@@ -1495,6 +1512,7 @@ export type CreateCustomInferenceConfigurationInput = {
 	parentId: string;
 	overrides?: OwnerInferenceConfigurationOverrides;
 	credential?: CredentialUpdate;
+	defaults?: BickrInferenceDefaults;
 };
 
 export type UpdateInferenceConfigurationInput = {
@@ -1502,6 +1520,7 @@ export type UpdateInferenceConfigurationInput = {
 	expectedRevision: number;
 	overrides?: InferenceConfigurationOverridePatch;
 	credential?: CredentialUpdate;
+	defaults?: BickrInferenceDefaults;
 };
 
 export type ReparentInferenceConfigurationInput = {
@@ -1548,6 +1567,30 @@ export const inferenceConfigurationMutations: InferenceConfigurationMutationCapa
 	ensureCompatibilityTranslation,
 });
 
+async function validateCompactionFallback(
+	db: D1DatabaseLike,
+	ownerUserId: string,
+	configurationId: string,
+	input: Pick<UpdateInferenceConfigurationInput, "overrides" | "defaults">,
+): Promise<void> {
+	const override = input.overrides?.compactionFallback;
+	if (override?.kind !== "value" || override.value.kind !== "configuration") return;
+	const fallback = override.value;
+	const invalidTarget = () => new RepositoryError("bad_request", "Choose another custom configuration you own.", 400);
+	if (fallback.configurationId === configurationId) throw invalidTarget();
+	const path = await loadInferenceConfigurationPath(db, ownerUserId, fallback.configurationId).catch((error: unknown) => {
+		if ((error instanceof RepositoryError && error.status === 404) ||
+			(error instanceof InferenceGraphRepositoryError && error.causeKind === "cross_owner")) throw invalidTarget();
+		throw error;
+	});
+	if (path[0].kind !== "custom") throw invalidTarget();
+	const { raw, effective } = resolveInferenceConfiguration(path, { defaults: input.defaults });
+	const model = raw.model.state === "value" ? raw.model.value : effective.model;
+	if (!compactionFallbackLimits(fallback, model, effective.baseUrl)) {
+		throw new RepositoryError("bad_request", "Check the summary window and output limits.", 400);
+	}
+}
+
 async function createCustom(
 	db: D1DatabaseLike,
 	ownerUserId: string,
@@ -1558,6 +1601,7 @@ async function createCustom(
 	await loadInferenceConfigurationPath(db, ownerUserId, input.parentId);
 	const normalizedName = normalizedInferenceConfigurationName(input.name);
 	const configurationId = makeId("cfg");
+	await validateCompactionFallback(db, ownerUserId, configurationId, input);
 	try {
 		const insert = db.prepare(
 			`INSERT INTO inference_configurations (
@@ -1616,6 +1660,7 @@ async function updateConfiguration(
 ): Promise<InferenceConfigurationNode> {
 	const current = (await loadInferenceConfigurationPath(db, ownerUserId, input.configurationId))[0];
 	if (input.overrides) assertMutationOverridesAllowedForKind(current.kind, input.overrides);
+	await validateCompactionFallback(db, ownerUserId, current.id, input);
 	const overrides = input.overrides ? applyInferenceOverridePatch(current.overrides, input.overrides) : current.overrides;
 	const statements = [db.prepare(
 		`UPDATE inference_configurations SET overrides_json = ?, revision = revision + 1, updated_at = ?
@@ -1663,9 +1708,9 @@ async function deleteCustom(
 	input: DeleteInferenceConfigurationInput,
 	now = new Date().toISOString(),
 ): Promise<InferenceDeleteImpact> {
-	const impact = await inferenceConfigurationDeleteImpact(db, ownerUserId, input.configurationId, input.defaults);
 	const current = (await loadInferenceConfigurationPath(db, ownerUserId, input.configurationId))[0];
 	if (current.revision !== input.expectedRevision) staleRevision();
+	const impact = await inferenceConfigurationDeleteImpact(db, ownerUserId, input.configurationId, input.defaults, true);
 	const accountDefault = current.parentId ? (await loadInferenceConfigurationPath(db, ownerUserId, current.parentId)).at(-1) : undefined;
 	if (!accountDefault || accountDefault.kind !== "account_default") {
 		throw new InferenceGraphRepositoryError("corrupt_graph", "Deleted configuration has no Account default ancestor.");
