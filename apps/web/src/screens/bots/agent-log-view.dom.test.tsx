@@ -282,6 +282,16 @@ describe('Loop detail views', () => {
 		expect(system.open).toBe(false);
 		expect(container.textContent).toContain('Read the page before you respond.');
 	});
+	it('shows a truncated rejected answer on an earlier attempt after recovery', () => {
+		const request: AgentLogRequest = { ...requestFixture, attempts: requestFixture.attempts.map((attempt, index) =>
+			index === 0 ? { ...attempt, outcome: { kind: 'validation', issue: 'output', message: 'Output cut off.',
+				rejectedResponse: { kind: 'stream', text: 'Rejected answer before recovery', truncated: true } } } : attempt) };
+		act(() => root.render(<AgentLogRequestModal request={request} errors onClose={() => {}} />));
+		const block = [...container.querySelectorAll('.submission-json-block')].find(node =>
+			node.firstElementChild?.textContent === 'Rejected response · reconstructed stream · truncated');
+		expect(block?.textContent).toContain('Rejected answer before recovery');
+	});
+
 	it('labels a partial response and missing request bodies', () => {
 		const request: AgentLogRequest = {
 			...requestFixture,

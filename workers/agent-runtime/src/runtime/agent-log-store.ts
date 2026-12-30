@@ -1,6 +1,6 @@
 import { attemptAttribution, attemptMessages, attemptUsage, type AttemptUsageRow } from './agent-log-attempt-details';
 import { agentLogReasoningDetailKey, type AgentLogPartialResponse, type AgentLogStreamDelta, type AgentLogReasoningPart, type InferenceAttribution } from '@bickr/shared/model';
-import { logAttemptOutcome, readLogAttemptOutcome, readLogAttemptKind, readLogCompactionOutcome, logAuthor, logCompactionOutcome, logToolDelta, logTrigger, logPartial, logStreamDelta, storedLogValue } from './agent-log-codecs';
+import { logFailure, logAttemptOutcome, readLogAttemptOutcome, readLogAttemptKind, readLogFailure, readLogCompactionOutcome, logAuthor, logCompactionOutcome, logToolDelta, logTrigger, logPartial, logStreamDelta, storedLogValue } from './agent-log-codecs';
 import { runtimeStorageClearedStateKey } from '../constants';
 import { assertExecutionPublication } from './execution-scope';
 import { agentLogAuthor, type AgentLogAuthor, type AgentLogAttempt, type AgentLogAttemptOutcome, type AgentLogAttemptSummary, type AgentLogCompactionOutcome, type AgentLogCompactionSession, type AgentLogCompactionTrigger, type AgentLogEntry, type AgentLogFailure, type AgentLogRequest, type AgentLogSource, type AgentLogRequestSummary, type BotLoopMessage } from '@bickr/shared/model';
@@ -22,6 +22,7 @@ import type { RuntimeStorage, RuntimeMessageStore } from './message-store';
 import type { ProviderReasoningWriter } from '../types';
 
 // Requests, attempts, and body chunks stay for the newest three pages.
+// Rejected responses share their attempt’s outcome chunks and retention.
 // Beyond those pages, a bounded alarm sweep removes them after seven days.
 // Successful and partly successful sessions share their summaries' or restored history's lifetime.
 // Failed sessions share their page's lifetime. Failed or skipped sessions outside
@@ -230,8 +231,11 @@ export class AgentLogStore {
 		this.storage.transactionSync(() => {
 			if (!this.storage.sql.exec('SELECT id FROM inference_attempts WHERE id = ? LIMIT 1', attemptId).toArray().length) throw new RepositoryError('not_found', 'The inference attempt is not retained.', 404);
 			this.flushAttempt(attemptId);
-			this.writeChunks(attemptId, JSON.stringify(logAttemptOutcome(outcome)), 'outcome');
-			this.storage.sql.exec('UPDATE inference_attempts SET outcome_json = ? WHERE id = ?', JSON.stringify({ kind: outcome.kind, ...(responseModel ? { responseModel } : {}) }), attemptId);
+			const stored = logAttemptOutcome(outcome);
+			this.writeChunks(attemptId, JSON.stringify(stored), 'outcome');
+			// Keep the small failure projection with the metadata so page reads skip the rejected text.
+			const failure = 'rejectedResponse' in stored ? logFailure(stored) : undefined;
+			this.storage.sql.exec('UPDATE inference_attempts SET outcome_json = ? WHERE id = ?', JSON.stringify({ kind: outcome.kind, failure, ...(responseModel ? { responseModel } : {}) }), attemptId);
 			this.forgetAttempt(attemptId);
 		});
 	}
@@ -490,17 +494,20 @@ export class AgentLogStore {
 		const summaries = new Map<string, AgentLogAttemptSummary>();
 		if (!requestIds.length) return summaries;
 		// One JSON parameter keeps the page below SQLite's bound-parameter limit.
-		const attempts = this.storage.sql.exec<Pick<AttemptRow, 'id' | 'outcome_json'> & { request_id: string }>(`SELECT id, request_id, outcome_json FROM inference_attempts WHERE request_id IN (SELECT value FROM json_each(?)) ORDER BY request_id, id`, JSON.stringify(requestIds)).toArray();
+		const attempts = this.storage.sql.exec<Pick<AttemptRow, 'id' | 'outcome_json'> & { request_id: string; failure: string | null }>(
+			`SELECT id, request_id, outcome_json, CASE WHEN json_valid(outcome_json) THEN json_extract(outcome_json, '$.failure') END AS failure
+			 FROM inference_attempts WHERE request_id IN (SELECT value FROM json_each(?)) ORDER BY request_id, id`, JSON.stringify(requestIds),
+		).toArray();
 		const failed = attempts.filter(row => row.outcome_json !== null && readLogAttemptKind(row.outcome_json) !== 'success');
-		const texts = this.chunkTexts(failed.map(row => row.id), 'outcome');
+		const texts = this.chunkTexts(failed.filter(row => row.failure === null).map(row => row.id), 'outcome');
 		for (const row of attempts) {
 			const summary: AgentLogAttemptSummary = summaries.get(row.request_id) ?? { count: 0, failures: [] };
 			summary.count++;
 			summaries.set(row.request_id, summary);
 		}
 		for (const row of failed) {
-			const outcome = readLogAttemptOutcome(texts.get(row.id) ?? row.outcome_json!);
-			if (outcome.kind !== 'success') summaries.get(row.request_id)!.failures.push({ attemptId: row.id, outcome });
+			const outcome = readLogFailure(row.failure ?? texts.get(row.id) ?? row.outcome_json!);
+			summaries.get(row.request_id)!.failures.push({ attemptId: row.id, outcome });
 		}
 		return summaries;
 	}

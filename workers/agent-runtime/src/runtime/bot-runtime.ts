@@ -4494,7 +4494,7 @@ export class BotRuntime {
 						this.runStorageTransactionSync(() => {
 							const log = this.agentLogStore();
 							const attemptId = log.latestAttempt(logicalRequestId!);
-							if (attemptId !== null) log.settle(attemptId, agentLogFailure(outputLimitError));
+							if (attemptId !== null) log.settle(attemptId, { ...agentLogFailure(outputLimitError), ...rejectedProviderStream(failedResponse, true) });
 							log.finish(logicalRequestId!, 'failed');
 						});
 						return;
@@ -4547,7 +4547,7 @@ export class BotRuntime {
 				}
 				if (!allToolCallsDroppedResponse) break;
 				const droppedAttemptId = this.agentLogStore().latestAttempt(logicalRequestId);
-				if (droppedAttemptId !== null) this.agentLogStore().settle(droppedAttemptId, { kind: 'dropped_invalid_output', droppedCalls: sanitized.dropped.map(call => ({ id: call.id, name: call.name, reason: call.reason, argumentsPreview: call.argumentsPreview })) });
+				if (droppedAttemptId !== null) this.agentLogStore().settle(droppedAttemptId, { kind: 'dropped_invalid_output', droppedCalls: sanitized.dropped.map(call => ({ id: call.id, name: call.name, reason: call.reason, argumentsPreview: call.argumentsPreview })), ...rejectedProviderStream(failedResponse, false) });
 				this.appendDroppedProviderResponseAttempt(
 					context,
 					runId,
@@ -5200,7 +5200,7 @@ export class BotRuntime {
 			} catch (error) {
 				routingRetry.recordFailure(error, request.model);
 				this.agentLogStore().recordAttribution(attemptId, inferenceAttribution);
-				this.agentLogStore().settle(attemptId, agentLogFailure(error));
+				this.agentLogStore().settle(attemptId, rejectedProviderFailure(error, 'excerpt'));
 				this.recordProviderTokenCalibrationSampleFromError({
 					attempt: calibrationAttempt,
 					createdAt,
@@ -5466,7 +5466,7 @@ export class BotRuntime {
 				routingRetry.recordFailure(error, request.model);
 				this.agentLogStore().recordAttribution(attemptId, inferenceAttribution);
 				const publishFailure = () => this.runStorageTransactionSync(() => {
-					this.agentLogStore().settle(attemptId, agentLogFailure(error));
+					this.agentLogStore().settle(attemptId, rejectedProviderFailure(error, 'body'));
 					this.agentLogStore().finish(requestId, 'failed');
 				});
 				const failed = !legacyCost ? providerTokenUsageMetadataFromError(error) : null;
@@ -11363,6 +11363,25 @@ function providerFailureResponseText(error: unknown): string | undefined {
 		return error.rawResponse;
 	}
 	return undefined;
+}
+
+function rejectedProviderFailure(error: unknown, source: 'body' | 'excerpt') {
+	const failure = agentLogFailure(error);
+	const text = providerFailureResponseText(error);
+	const kind = error instanceof ProviderRequestError && error.rawResponse === undefined ? 'excerpt' : source;
+	return text ? { ...failure, rejectedResponse: { kind, text, truncated: kind === 'excerpt' || error instanceof ProviderCompactionOutputLimitError } } : failure;
+}
+
+function rejectedProviderStream(response: ProviderResponse, truncated: boolean) {
+	const { content, reasoning, reasoningFormat, toolCalls } = response;
+	if (!content && !reasoning && !toolCalls.length) return {};
+	// Preserve the original call arguments without copying opaque response metadata.
+	const text = JSON.stringify(providerResponseLogPayload({
+		content, reasoning, reasoningFormat, reasoningDetails: [],
+		toolCalls: toolCalls.map(call => ({ id: call.id, type: call.type,
+			function: { name: call.function.name, arguments: call.function.arguments } })),
+	}, 'invalid'));
+	return { rejectedResponse: { kind: 'stream' as const, text, truncated } };
 }
 
 function providerTokenUsageMetadataFromError(

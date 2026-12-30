@@ -431,7 +431,7 @@ describe('fallback summary model', () => {
 		'switches after a single output-limited %s request', async mode => {
 			const seq = reply('Private memory. ' + 'm'.repeat(20_000));
 			const { run, runtime, requests } = harness({ neededTokens: 4_000, summaryLength: 3_000, reasoningTokens: 1_000, onRequest: count => count === 1
-				? Response.json({ id: 'normal-gen', model, choices: [{ finish_reason: 'length', message: { role: 'assistant', content: '{}' } }],
+				? Response.json({ id: 'normal-gen', model, choices: [{ finish_reason: 'length', message: { role: 'assistant', content: 'Rejected normal summary marker' } }],
 					usage: { prompt_tokens: 9_000, completion_tokens: 600, total_tokens: 9_600 } })
 				: undefined }, { ...settings, compactionMode: mode });
 			installFallback(runtime);
@@ -447,6 +447,13 @@ describe('fallback summary model', () => {
 			const stored = storage.sql.exec<{ event_seq: number; request_id: string }>('SELECT event_seq, request_id FROM inference_attempts ORDER BY id').toArray();
 			expect(new Set(stored.map(attempt => attempt.request_id)).size).toBe(1);
 			expect(new Set(stored.map(attempt => attempt.event_seq)).size).toBe(2);
+			const attempts = new AgentLogStore(storage).request(stored[0]!.request_id).attempts;
+			expect(attempts[0]?.outcome).toMatchObject({
+				kind: 'validation', rejectedResponse: { kind: 'body', text: expect.stringContaining('Rejected normal summary marker'), truncated: true },
+			});
+			expect(attempts[1]?.outcome).toMatchObject({ kind: 'success' });
+			expect(JSON.stringify(sessions()[0]?.outcome)).not.toContain('Rejected normal summary marker');
+			expect(JSON.stringify(store.activeLoopMessageRows())).not.toContain('Rejected normal summary marker');
 			const charges = storage.sql.exec<{ request_seq: number; requested_model: string }>('SELECT request_seq, requested_model FROM provider_usage ORDER BY id').toArray();
 			expect(charges.map(charge => charge.request_seq)).toEqual(stored.map(attempt => attempt.event_seq));
 			expect(charges.map(charge => charge.requested_model)).toEqual([model, destination]);
