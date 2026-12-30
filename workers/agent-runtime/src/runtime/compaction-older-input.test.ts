@@ -240,7 +240,7 @@ it('uses the ordinary selection immediately when older history is too small to c
 	expect([retired(older), retired(fresh)]).toEqual([true, true]);
 });
 
-it('keeps the hold for a third improving admission selection', async () => {
+it('admits after three compactions while retaining the fresh input', async () => {
 	const { admit, compactions } = harness(4_000);
 	for (const n of [1, 2, 3]) oldReply(`Older reply ${n}`, 34_000);
 	const fresh = input('A new input', 2_800);
@@ -252,7 +252,7 @@ it('keeps the hold for a third improving admission selection', async () => {
 	expect(contents(compactions[1]!)).toContain('Older reply 2');
 	expect(contents(compactions[1]!)).not.toContain('Summary 1.');
 	expect(contents(compactions[2]!)).toContain('Older reply 3');
-	expect(contents(compactions[2]!)).not.toContain('Summary 1.');
+	expect(contents(compactions[2]!)).toContain('Summary 1.');
 	expect(retired(fresh)).toBe(false);
 });
 
