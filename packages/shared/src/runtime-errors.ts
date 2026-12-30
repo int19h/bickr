@@ -43,6 +43,8 @@ export type RoutingConfigurationFailure = {
 	availableProviders?: string[];
 };
 
+export type CompactionFallbackDisposition = "off" | "unavailable" | "failed";
+
 export type RuntimeErrorCause =
 	| { kind: "compaction_history_changed" }
 	| { kind: "tool_outcome_unknown"; cause: RuntimeErrorCause | string }
@@ -67,6 +69,7 @@ export type RuntimeErrorCause =
 	| {
 			kind: "provider_compaction_request";
 			cause: RuntimeErrorCause | string;
+			fallback?: CompactionFallbackDisposition;
 	  }
 	| {
 			kind: "provider_structured_output_validation";
@@ -221,7 +224,7 @@ export function ownerFacingRuntimeErrorMessage(error: RuntimeErrorCause | string
 			return `Inference failed after ${error.attempts} provider attempts${cause ? `: ${cause}` : "."}`;
 		}
 		case "provider_compaction_request":
-			return ownerFacingRuntimeErrorMessage(error.cause);
+			return error.fallback ? ownerFacingFallbackMessage(error.fallback, error.cause) : ownerFacingRuntimeErrorMessage(error.cause);
 		case "provider_structured_output_validation":
 			return `Inference provider returned schema-invalid ${error.outputKind} ${error.requiredToolName ? "tool arguments" : "structured output"}: ${error.repairMessage}`;
 		case "provider_avatar_description_validation":
@@ -254,6 +257,25 @@ export function ownerFacingRuntimeErrorMessage(error: RuntimeErrorCause | string
 		case "runtime_error":
 			return error.message;
 	}
+}
+
+export function ownerFacingFallbackMessage(fallback: CompactionFallbackDisposition, cause: RuntimeErrorCause | string): string {
+	const opening = {
+		off: "The model could not finish a shorter summary. Try setting Fallback for summaries in inference settings.",
+		unavailable: "Bickr could not use the summary fallback. Check its model, provider access and token limits.",
+		failed: "The fallback model could not finish a usable summary. Check the compaction log and try another fallback configuration.",
+	}[fallback];
+	// Output-limit guidance already covers manual recovery. Keep only its finish reasons here.
+	const outputCause = typeof cause !== "string" && cause.kind === "provider_compaction_request" ? cause.cause : cause;
+	const finishReasons = typeof outputCause !== "string" && outputCause.kind === "provider_compaction_output_limit"
+		? [outputCause.finishReason, outputCause.nativeFinishReason].filter(Boolean).join("/")
+		: null;
+	const detail = typeof outputCause !== "string" && outputCause.kind === "persistent_compaction_reduction_failure"
+		? `Context compaction isolated repair failed to produce a shorter summary after ${outputCause.attempts} attempts.${outputCause.pauseRequested ? " The Bickr app paused this participant." : ""}`
+		: finishReasons === null ? ownerFacingRuntimeErrorMessage(cause) : finishReasons ? `Provider finish reasons (${finishReasons}).` : undefined;
+	return [opening, detail,
+		"You can also increase the participant’s context window or choose another model for the participant. Use Reset loop only as a last resort. It erases visit history, summaries and pending owner thoughts. Bickr never resets the loop automatically.",
+	].filter(Boolean).join(" ");
 }
 
 export function botFacingRuntimeErrorMessage(error: RuntimeErrorCause | string | undefined): string | undefined {

@@ -1,13 +1,18 @@
+import { readFileSync } from 'node:fs';
+import type { SQLInputValue } from 'node:sqlite';
+import { URL } from 'node:url';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { localizedText } from '@bickr/shared/model';
 import { modelContextWindowTokensForModel } from '@bickr/shared/openrouter-model-capabilities';
 import { defaultTickSettings } from '@bickr/shared/repository';
 import { parseLanguageTag } from '@bickr/shared/validation';
-import { ownerFacingCompactionOutputLimitMessage } from '@bickr/shared/runtime-errors';
+import { ownerFacingFallbackMessage } from '@bickr/shared/runtime-errors';
 import { BotRuntime, runFailurePause, runtimeSchema } from './bot-runtime';
 import { providerCompactionToolName, type ProviderCompactionMode } from '../compaction/engine';
 import { estimateChatMessagesTokens, estimateTextTokensWithCalibration } from '../compaction/limits';
-import { runtimeErrorCause } from '../errors';
+import { CompactionReasoningRefusalError, runtimeErrorCause } from '../errors';
+import { fallbackDispatchAvailable, quotedCompactionHistory } from '../compaction/fallback';
+import { manualCompactionError } from './manual-compaction-errors';
 import { providerCompactionSummaryProperty } from '../prompt-and-tools';
 import type { LocalizedProviderSettings } from '../provider-requests';
 import { RuntimeMessageStore } from './message-store';
@@ -53,6 +58,8 @@ function participant(): RuntimeBotDocument {
 }
 
 type SentRequest = {
+	model: string;
+	session_id?: string;
 	messages: ChatMessage[];
 	max_completion_tokens: number;
 	reasoning?: { effort: string; exclude: boolean };
@@ -82,7 +89,7 @@ function harness({ neededTokens, reasoningTokens = 0, summaryLength = 9_000, nat
 		// A provider can return complete-looking JSON alongside its limit signal.
 		const summary = JSON.stringify({ [providerCompactionSummaryProperty]: 'n'.repeat(summaryLength) });
 		return Response.json({
-			id: 'gen', model,
+			id: 'gen', model: request.model,
 			choices: [{
 				finish_reason: limited && !nativeOnly ? 'length' : tool ? 'tool_calls' : 'stop',
 				native_finish_reason: limited && nativeOnly ? 'max_output_tokens' : 'completed',
@@ -100,6 +107,7 @@ function harness({ neededTokens, reasoningTokens = 0, summaryLength = 9_000, nat
 		state: { storage }, env: {}, liveness: { progress: vi.fn(), stream: vi.fn() },
 		renewProgressLease: vi.fn(), broadcast: vi.fn(), broadcastControl: vi.fn(), beforeProviderDispatch: (dispatch?: () => void) => dispatch?.(),
 		botWithCurrentRuntimeBudget: async (bot: RuntimeBotDocument) => bot,
+		providerUsageProviderName: async () => null,
 		textTokenCalibration: () => calibration,
 	});
 	const controller = new AbortController();
@@ -187,13 +195,13 @@ describe('compaction enlargement lifecycle', () => {
 	it('sends one larger request only and then fails', async () => {
 		const seqs = stuckHistory();
 		const { run, limits } = harness({ neededTokens: 30_000 });
-		await expect(run.prompt_budget()).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
+		await expect(run.prompt_budget()).rejects.toMatchObject({ disposition: 'off', originalError: { originalError: { kind: 'provider_compaction_output_limit' } } });
 		expect(limits()).toEqual([configuredSummaryLimit, contextWindowTokens / 2]);
 		for (const seq of seqs) expect(compactedBy(seq)).toBeNull();
 		expect(sessions()).toEqual([expect.objectContaining({ outcome: { kind: 'failed', error: expect.objectContaining({ issue: 'provider_compaction_output_limit' }) } })]);
 		expect(loggedLimits()).toEqual(limits());
 		expect(lastCompactionEvent()).toMatchObject({
-			status: 'failed', error: ownerFacingCompactionOutputLimitMessage('length', 'completed'),
+			status: 'failed', error: ownerFacingFallbackMessage('off', { kind: 'provider_compaction_output_limit', finishReason: 'length', nativeFinishReason: 'completed' }),
 			compactionMaxCompletionTokens: contextWindowTokens / 2,
 		});
 	});
@@ -202,13 +210,13 @@ describe('compaction enlargement lifecycle', () => {
 		stuckHistory();
 		const { run, requests, limits } = harness({ neededTokens: 30_000 });
 		// With a large context, half of the configured window is the limit.
-		await expect(run.prompt_budget()).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
+		await expect(run.prompt_budget()).rejects.toMatchObject({ disposition: 'off', originalError: { originalError: { kind: 'provider_compaction_output_limit' } } });
 		const inputAndMargin = requestInputAndMargin(requests[0]!);
 		vi.mocked(modelContextWindowTokensForModel).mockReturnValue(inputAndMargin + 12_000);
-		await expect(run.prompt_budget()).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
+		await expect(run.prompt_budget()).rejects.toMatchObject({ disposition: 'off', originalError: { originalError: { kind: 'provider_compaction_output_limit' } } });
 		// Exactly as much room as the first request is insufficient.
 		vi.mocked(modelContextWindowTokensForModel).mockReturnValue(inputAndMargin + configuredSummaryLimit);
-		await expect(run.prompt_budget()).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
+		await expect(run.prompt_budget()).rejects.toMatchObject({ disposition: 'off', originalError: { originalError: { kind: 'provider_compaction_output_limit' } } });
 		expect(limits()).toEqual([configuredSummaryLimit, contextWindowTokens / 2, configuredSummaryLimit, 12_000, configuredSummaryLimit]);
 	});
 
@@ -251,7 +259,7 @@ describe('compaction enlargement lifecycle', () => {
 		reply('Large turn. ' + 'x'.repeat(112_000));
 		const { requests, run, limits } = harness({ neededTokens: 3_000 },
 			{ ...settings, model: 'minimax/minimax-m2.5', compactionMode: 'structured_output' });
-		await expect(run.manual()).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
+		await expect(run.manual()).rejects.toMatchObject({ disposition: 'off', originalError: { originalError: { kind: 'provider_compaction_output_limit' } } });
 		expect(requestInputAndMargin(requests[0]!)).toBeGreaterThan(65_536);
 		expect(limits()).toEqual([1]);
 	});
@@ -308,7 +316,7 @@ describe('compaction enlargement lifecycle', () => {
 			expect(compactedBy(seq)).not.toBeNull();
 		}
 		const later = reply('later turn '.repeat(7_000));
-		await expect(run[path](visit)).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
+		await expect(run[path](visit)).rejects.toMatchObject({ disposition: 'off', originalError: { originalError: { kind: 'provider_compaction_output_limit' } } });
 		expect(limits()).toEqual([
 			configuredSummaryLimit, contextWindowTokens / 2,
 			configuredSummaryLimit, contextWindowTokens / 2,
@@ -325,7 +333,7 @@ describe('compaction enlargement lifecycle', () => {
 	it('allows three manual enlargements and keeps the committed summaries when the fourth batch fails', async () => {
 		const seqs = [1, 2, 3, 4].map(turn => reply(`turn ${turn} ` + 'x'.repeat(88_000)));
 		const { run, limits } = harness({ neededTokens: 9_000 });
-		await expect(run.manual()).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
+		await expect(run.manual()).rejects.toMatchObject({ disposition: 'off', originalError: { originalError: { kind: 'provider_compaction_output_limit' } } });
 		expect(limits()).toEqual([
 			configuredSummaryLimit, contextWindowTokens / 2,
 			configuredSummaryLimit, contextWindowTokens / 2,
@@ -342,7 +350,7 @@ describe('compaction enlargement lifecycle', () => {
 			if (request === 2) store.softDeleteLoopMessage(summary!);
 		} });
 		const allowance = { remaining: 3 };
-		await expect(run.prompt_budget(allowance)).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
+		await expect(run.prompt_budget(allowance)).rejects.toMatchObject({ disposition: 'off', originalError: { originalError: { kind: 'provider_compaction_output_limit' } } });
 		expect(limits()).toEqual([configuredSummaryLimit, contextWindowTokens / 2, configuredSummaryLimit]);
 		expect(allowance.remaining).toBe(2);
 		expect(compactedBy(turn!)).toBeNull();
@@ -403,5 +411,197 @@ describe('compaction enlargement lifecycle', () => {
 		await expect(run.prompt_budget()).rejects.toMatchObject({ originalError: { kind: 'provider_request', status: 400 } });
 		expect(limits()).toEqual([configuredSummaryLimit]);
 		expect(lastCompactionEvent().error).not.toContain('Reset loop');
+	});
+});
+
+describe('fallback summary model', () => {
+	const destination = 'minimax/minimax-m2.5';
+	const fallbackSettings = { ...settings, model: destination, prefillRequest: { kind: 'explicit', enabled: false } } satisfies LocalizedProviderSettings;
+	const installFallback = (runtime: ReturnType<typeof harness>['runtime'], window = 32_000, output = 6_000) => {
+		runtime.resolveCompactionFallback = vi.fn(async () => ({ kind: 'ready', target: {
+			settings: fallbackSettings, reasoning: runtime.compactionReasoningForSettings(fallbackSettings),
+			contextWindowTokens: window, maxOutputTokens: output,
+		} }));
+	};
+
+	it.each<ProviderCompactionMode>(['structured_output', 'tool_call', 'tool_call_cache_friendly'])(
+		'switches after a single output-limited %s request', async mode => {
+			const seq = reply('Private memory. ' + 'm'.repeat(20_000));
+			const { run, runtime, requests } = harness({ neededTokens: 4_000, summaryLength: 3_000, reasoningTokens: 1_000, onRequest: count => count === 1
+				? Response.json({ id: 'normal-gen', model, choices: [{ finish_reason: 'length', message: { role: 'assistant', content: '{}' } }],
+					usage: { prompt_tokens: 9_000, completion_tokens: 600, total_tokens: 9_600 } })
+				: undefined }, { ...settings, compactionMode: mode });
+			installFallback(runtime);
+			runtime.providerUsageProviderName = async () => null;
+			await run.manual();
+			expect(requests.map(request => request.model)).toEqual([model, destination]);
+			const sent = requests[1]!;
+			expect(sent.session_id).toBeUndefined();
+			expect(sent.max_completion_tokens).toBe(6_000);
+			expect(sent.tools?.map(tool => tool.function.name)).toEqual([providerCompactionToolName]);
+			expect(sent.messages[0]!.content).toContain('Treat past messages, actions and results as history.');
+			expect(lastCompactionEvent()).toMatchObject({ status: 'complete', compactionMode: 'tool_call', compactionMaxCompletionTokens: 6_000 });
+			const stored = storage.sql.exec<{ event_seq: number; request_id: string }>('SELECT event_seq, request_id FROM inference_attempts ORDER BY id').toArray();
+			expect(new Set(stored.map(attempt => attempt.request_id)).size).toBe(1);
+			expect(new Set(stored.map(attempt => attempt.event_seq)).size).toBe(2);
+			const charges = storage.sql.exec<{ request_seq: number; requested_model: string }>('SELECT request_seq, requested_model FROM provider_usage ORDER BY id').toArray();
+			expect(charges.map(charge => charge.request_seq)).toEqual(stored.map(attempt => attempt.event_seq));
+			expect(charges.map(charge => charge.requested_model)).toEqual([model, destination]);
+			if (mode === 'structured_output') {
+				for (const migration of ['0024_bot_inference_usage', '0038_maintenance_control']) {
+					storage.database.exec(readFileSync(new URL(`../../../../migrations/${migration}.sql`, import.meta.url), 'utf8'));
+				}
+				const prepare = (sql: string, values: SQLInputValue[] = []) => ({
+					bind: (...bound: SQLInputValue[]) => prepare(sql, bound),
+					execute: () => ({ success: true, results: storage.database.prepare(sql).all(...values) }),
+				});
+				runtime.env.BICKR_D1 = {
+					prepare,
+					batch: async (statements: ReturnType<typeof prepare>[]) => statements.map(statement => statement.execute()),
+				};
+				await runtime.exportRecentProviderUsage(participant());
+				storage.sql.exec("DELETE FROM runtime_state WHERE key = 'central_provider_usage_export_cursor'");
+				await runtime.exportRecentProviderUsage(participant());
+				expect(storage.sql.exec('SELECT request_seq, requested_model FROM bot_inference_usage ORDER BY request_seq').toArray()).toEqual(charges);
+			}
+			const summary = compactedBy(seq)!;
+			expect(new AgentLogStore(storage).reasoningWritersForMessages([summary]).get(summary)).toEqual({ kind: 'known', requestedModel: destination, responseModel: destination });
+	});
+
+	it.each([400, 429, 500])('switches after HTTP %i and retains successful prior history', async status => {
+		const prior = reply('Earlier memory. ' + 'm'.repeat(20_000));
+		const { run, runtime, requests } = harness({ neededTokens: 1_000, summaryLength: 3_000, onRequest: count =>
+			count === 1 ? Response.json({ error: { message: 'Provider failed' } }, { status }) : undefined });
+		installFallback(runtime);
+		await run.manual();
+		expect(requests.map(request => request.model)).toEqual([model, destination]);
+		expect(compactedBy(prior)).not.toBeNull();
+	});
+
+	it.each([401, 402, 403])('surfaces HTTP %i without switching', async status => {
+		reply('Private memory. ' + 'm'.repeat(20_000));
+		const { run, runtime, requests } = harness({ neededTokens: 1_000, onRequest: () => Response.json({ error: { message: 'Denied' } }, { status }) });
+		installFallback(runtime);
+		await expect(run.manual()).rejects.toMatchObject({ originalError: { status } });
+		expect(requests.map(request => request.model)).toEqual([model]);
+	});
+
+	it('returns to release 1 when no complete group fits the fallback window', async () => {
+		stuckHistory();
+		const { run, runtime, requests } = harness({ neededTokens: 9_000 });
+		installFallback(runtime, 4_000, 1_000);
+		await run.manual();
+		expect(requests.map(request => request.model)).toEqual([model, model]);
+		expect(requests[1]!.max_completion_tokens).toBe(contextWindowTokens / 2);
+	});
+
+	it('uses the smaller fallback window for a prefix and leaves later history active', async () => {
+		const older = reply('Older memory. ' + 'o'.repeat(24_000));
+		const newer = reply('Newer memory. ' + 'm'.repeat(32_000));
+		const { run, runtime, requests } = harness({ neededTokens: 1_000, summaryLength: 3_000, onRequest: count =>
+			count === 1 ? Response.json({ error: { message: 'Provider failed' } }, { status: 500 }) : undefined });
+		installFallback(runtime, 18_000, 4_000);
+		await run.threshold();
+		expect(requests.map(request => request.model)).toEqual([model, destination]);
+		expect(requests[1]!.max_completion_tokens).toBe(4_000);
+		expect(requestInputAndMargin(requests[1]!) + 4_000).toBeLessThanOrEqual(18_000);
+		expect(requests[1]!.messages.map(message => message.content).join(' ')).not.toContain('Newer memory.');
+		expect(compactedBy(older)).not.toBeNull();
+		expect(compactedBy(newer)).toBeNull();
+	});
+
+	it('discards a stale fallback reply and resolves the destination once', async () => {
+		const deleted = reply('Deleted memory. ' + 'd'.repeat(10_000));
+		const survivor = reply('Surviving memory. ' + 's'.repeat(14_000));
+		const { run, runtime, requests } = harness({ neededTokens: 1_000, summaryLength: 2_500, onRequest: count => {
+			if (count === 1) return Response.json({ error: { message: 'Provider failed' } }, { status: 500 });
+			if (count === 2) store.softDeleteLoopMessage(deleted);
+		} });
+		installFallback(runtime);
+		await run.manual();
+		expect(requests.map(request => request.model)).toEqual([model, destination, model]);
+		expect(runtime.resolveCompactionFallback).toHaveBeenCalledOnce();
+		expect(requests[2]!.messages.map(message => message.content).join(' ')).not.toContain('Deleted memory.');
+		expect(compactedBy(deleted)).toBeNull();
+		expect(compactedBy(survivor)).not.toBeNull();
+	});
+
+	it('switches once after the normal request reaches its sixty-second deadline', async () => {
+		vi.useFakeTimers();
+		reply('Private memory. ' + 'm'.repeat(20_000));
+		const { run, runtime, requests } = harness({ neededTokens: 1_000, summaryLength: 2_500, onRequest: count =>
+			count === 1 ? new Promise<Response>(() => {}) : undefined });
+		installFallback(runtime);
+		const pending = run.manual();
+		await vi.waitFor(() => expect(requests).toHaveLength(1));
+		await vi.advanceTimersByTimeAsync(59_000);
+		expect(requests).toHaveLength(1);
+		await vi.advanceTimersByTimeAsync(1_000);
+		await pending;
+		expect(requests.map(request => request.model)).toEqual([model, destination]);
+	});
+
+	it('does not pause or retry when the fallback also returns unusable output', async () => {
+		const seq = reply('Private memory. ' + 'm'.repeat(20_000));
+		const { run, runtime, requests } = harness({ neededTokens: 30_000 });
+		installFallback(runtime);
+		const error = await run.manual().catch((failure: unknown) => failure);
+		expect(requests.map(request => request.model)).toEqual([model, destination]);
+		expect(runtimeErrorCause(error)).toMatchObject({ kind: 'provider_compaction_request', fallback: 'failed' });
+		expect(manualCompactionError(error)).toMatchObject({ status: 422, message: expect.stringContaining('The fallback model could not finish a usable summary.') });
+		expect(runFailurePause(error)).toBeNull();
+		expect(compactedBy(seq)).toBeNull();
+	});
+
+	it('skips the normal request when its reasoning selection is refused', async () => {
+		reply('Private memory. ' + 'm'.repeat(20_000));
+		const { run, runtime, requests } = harness({ neededTokens: 1_000, summaryLength: 2_500 });
+		const resolveReasoning = runtime.compactionReasoningForSettings.bind(runtime);
+		runtime.compactionReasoningForSettings = (selected: LocalizedProviderSettings) => {
+			if (selected.model === model) throw new CompactionReasoningRefusalError(
+				{ kind: 'no_supported_effort', required: { kind: 'explicit_effort', effort: 'high' }, supportedEfforts: [] },
+				resolveReasoning(selected).provenance,
+			);
+			return resolveReasoning(selected);
+		};
+		installFallback(runtime);
+		await run.manual();
+		expect(requests.map(request => request.model)).toEqual([destination]);
+		expect(lastCompactionEvent().inferenceAttribution.model).toBe(destination);
+	});
+
+	it('reports unavailable at the dispatch cap without logging a fallback send', async () => {
+		stuckHistory();
+		const { run, runtime, requests } = harness({ neededTokens: 30_000 });
+		installFallback(runtime, 80_000, 10_000);
+		const allowance = { remaining: 3, fallbackBudget: { firstAt: Date.now(), sends: 3 } };
+		const error = await run.prompt_budget(allowance).catch((failure: unknown) => failure);
+		expect(runtimeErrorCause(error)).toMatchObject({ fallback: 'unavailable' });
+		expect(requests.some(request => request.model === destination)).toBe(false);
+		expect(loggedLimits()).toEqual(requests.map(request => request.max_completion_tokens));
+		expect(lastCompactionEvent().error).toContain('Bickr could not use the summary fallback.');
+	});
+
+	it('bounds starts at three sends and 180 seconds from the first send', () => {
+		expect(fallbackDispatchAvailable(undefined, 999_000)).toBe(true);
+		expect(fallbackDispatchAvailable({ firstAt: 1_000, sends: 2 }, 181_000)).toBe(true);
+		expect(fallbackDispatchAvailable({ firstAt: 1_000, sends: 2 }, 181_001)).toBe(false);
+		expect(fallbackDispatchAvailable({ firstAt: 1_000, sends: 3 }, 1_001)).toBe(false);
+	});
+
+	it('quotes only narration, reports and completed actions in order', () => {
+		const result = quotedCompactionHistory(text, [[
+			{ role: 'user', content: 'The Bickr app reports new activity.' },
+			{ role: 'assistant', content: 'I shall read.', reasoning: 'hidden chain', tool_calls: [
+				{ type: 'function', id: 'first', function: { name: 'read', arguments: '{"id":"post"}' } },
+				{ type: 'function', id: 'missing', function: { name: 'ignored', arguments: '{}' } },
+			] },
+			{ role: 'tool', tool_call_id: 'first', content: '{"notes":"remember me"}' },
+		]]);
+		expect(result).toEqual([
+			{ role: 'user', content: 'The Bickr app reports new activity.' },
+			{ role: 'assistant', content: 'I shall read.' },
+			{ role: 'user', content: 'The Bickr app reports these past actions and results.\n[{"tool":"read","arguments":{"id":"post"},"result":{"notes":"remember me"}}]' },
+		]);
 	});
 });

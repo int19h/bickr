@@ -100,7 +100,7 @@ it('propagates the first failure when releasing the hold selects the same rows',
 	const result = runtime.compactIfNeeded(participant(), settings, 'fetch', new AbortController().signal, { remaining: 3 }, { seenThroughSeq: older });
 
 	const failure = await result.catch((error: unknown) => error);
-	expect(failure).toBeInstanceOf(PersistentCompactionReductionFailureError);
+	expect(failure).toMatchObject({ originalError: expect.any(PersistentCompactionReductionFailureError) });
 	expect(compact).toHaveBeenCalledTimes(1);
 	await expect(compact.mock.results[0]!.value).rejects.toBe(failure);
 	expect(requests).toHaveLength(5);

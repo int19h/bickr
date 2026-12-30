@@ -9,7 +9,7 @@ import { RepositoryError } from '@bickr/shared/repository';
 import { InputError } from '@bickr/shared/validation';
 import { ProviderTransportError } from '@bickr/shared/provider-transport';
 import {
-	CompactionReasoningRefusalError, CompactionHistoryChangedError, CompactionSummaryMissingError, PersistentCompactionReductionFailureError,
+	CompactionFallbackFailure, CompactionReasoningRefusalError, CompactionHistoryChangedError, CompactionSummaryMissingError, PersistentCompactionReductionFailureError,
 	PromptContextBudgetExceededError, PromptContextCompactionLimitError,
 	ProviderCompactionOutputLimitError, ProviderCompactionRequestError, ProviderEmptyResponseError, ProviderOutputLimitError,
 	ProviderLoopRequestError, ProviderRequestError, ProviderRequestTimeoutError,
@@ -85,6 +85,10 @@ function textBoundary(text: string, offset: number): number {
 }
 
 export function agentLogFailure(error: unknown): AgentLogFailure {
+	if (error instanceof CompactionFallbackFailure) {
+		const failure = agentLogFailure(error.originalError);
+		return "message" in failure ? { ...failure, message: error.message } : failure;
+	}
 	if (error instanceof ProviderCompactionRequestError || error instanceof ProviderLoopRequestError) return agentLogFailure(error.originalError);
 	if (error instanceof ProviderTransportError) {
 		return error.kind === 'connection' || error.kind === 'redirect'
@@ -164,7 +168,7 @@ export class AgentLogStore {
 		return this.storage.sql.exec<RequestRow>('SELECT * FROM inference_requests WHERE run_id = ? AND event_seq = ? LIMIT 1', runId, eventSeq).toArray()[0];
 	}
 
-	startAttempt(requestId: string, body: string, startedAt = new Date().toISOString()): number {
+	startAttempt(requestId: string, body: string, startedAt = new Date().toISOString(), eventSeq?: number): number {
 		this.assertCanWrite();
 		return this.storage.transactionSync(() => {
 			const base = this.storage.sql.exec<AttemptRow>('SELECT * FROM inference_attempts ORDER BY id DESC LIMIT 1').toArray()[0];
@@ -173,7 +177,7 @@ export class AgentLogStore {
 			if (baseText !== null) while (prefix < body.length && prefix < baseText.length && body[prefix] === baseText[prefix]) prefix++;
 			prefix = textBoundary(body, prefix);
 			const useBase = base && baseText !== null && prefix > 64;
-			const attempt = this.storage.sql.exec<{ id: number }>(`INSERT INTO inference_attempts(request_id, event_seq, started_at, base_id, prefix_length) VALUES (?, (SELECT event_seq FROM inference_requests WHERE id = ?), ?, ?, ?) RETURNING id`, requestId, requestId, startedAt, useBase ? base.id : null, useBase ? prefix : 0).one().id;
+			const attempt = this.storage.sql.exec<{ id: number }>(`INSERT INTO inference_attempts(request_id, event_seq, started_at, base_id, prefix_length) VALUES (?, COALESCE(?, (SELECT event_seq FROM inference_requests WHERE id = ?)), ?, ?, ?) RETURNING id`, requestId, eventSeq ?? null, requestId, startedAt, useBase ? base.id : null, useBase ? prefix : 0).one().id;
 			this.writeChunks(attempt, useBase ? body.slice(prefix) : body);
 			this.storage.sql.exec("UPDATE inference_requests SET state = 'pending' WHERE id = ?", requestId);
 			const request = this.storage.sql.exec<RequestRow>('SELECT * FROM inference_requests WHERE id = ? LIMIT 1', requestId).one();
@@ -221,13 +225,13 @@ export class AgentLogStore {
 		return text;
 	}
 
-	settle(attemptId: number, outcome: AgentLogAttemptOutcome): void {
+	settle(attemptId: number, outcome: AgentLogAttemptOutcome, responseModel?: string): void {
 		this.assertCanWrite();
 		this.storage.transactionSync(() => {
 			if (!this.storage.sql.exec('SELECT id FROM inference_attempts WHERE id = ? LIMIT 1', attemptId).toArray().length) throw new RepositoryError('not_found', 'The inference attempt is not retained.', 404);
 			this.flushAttempt(attemptId);
 			this.writeChunks(attemptId, JSON.stringify(logAttemptOutcome(outcome)), 'outcome');
-			this.storage.sql.exec('UPDATE inference_attempts SET outcome_json = ? WHERE id = ?', JSON.stringify({ kind: outcome.kind }), attemptId);
+			this.storage.sql.exec('UPDATE inference_attempts SET outcome_json = ? WHERE id = ?', JSON.stringify({ kind: outcome.kind, ...(responseModel ? { responseModel } : {}) }), attemptId);
 			this.forgetAttempt(attemptId);
 		});
 	}
@@ -307,10 +311,11 @@ export class AgentLogStore {
 		const rows = this.storage.sql.exec<{ seq: number; requested_model: string | null; response_model: string | null }>(
 			`SELECT m.seq,
 				COALESCE(json_extract(a.attribution_json, '$.model'), u.requested_model) AS requested_model,
-				u.response_model
+				COALESCE(u.response_model, json_extract(a.outcome_json, '$.responseModel')) AS response_model
 			 FROM loop_messages m
 			 LEFT JOIN inference_attempts a ON a.id = (
-				SELECT latest.id FROM inference_attempts latest WHERE latest.request_id = m.request_id ORDER BY latest.id DESC LIMIT 1
+				SELECT latest.id FROM inference_attempts latest WHERE latest.request_id = m.request_id
+				 AND (m.origin != 'compaction' OR json_extract(latest.outcome_json, '$.kind') = 'success') ORDER BY latest.id DESC LIMIT 1
 			 )
 			 LEFT JOIN provider_usage u ON u.id = a.usage_id
 			 WHERE m.seq IN (SELECT value FROM json_each(?))`,
@@ -603,6 +608,7 @@ export class AgentLogStore {
 		 ORDER BY r.position, r.created_at LIMIT 2000`, activeRunId, ...requestBindings).toArray();
 		const summaries = this.summaries([...new Set([...refs.values()].flatMap(row => row.request_id ? [row.request_id] : []).concat(unlinked.map(row => row.id)))]);
 		const summary = (id: string): AgentLogAttemptSummary => summaries.get(id) ?? { count: 0, failures: [] };
+		const summaryWriters = this.reasoningWritersForMessages(messages.filter(message => message.origin === 'compaction').map(message => message.seq));
 		const entries: AgentLogEntry[] = messages.flatMap((message): AgentLogEntry[] => {
 			const ref = refs.get(message.seq);
 			if (message.origin === 'runtime_error' || message.origin === 'dropped_provider_response') {
@@ -614,7 +620,9 @@ export class AgentLogStore {
 			}
 			// A summary links to the rows that it retired, so show it even when it is empty.
 			if (message.origin !== 'compaction' && !loopMessageContributesToProviderHistory(message.origin, message.message)) return [];
-			return [{ kind: 'message', position: message.position ?? message.seq, message, author: this.pageAuthor(ref?.author_json ?? null, message), requestId: ref?.request_id ?? null, sessionId: ref?.session_id ?? null, attempts: ref?.request_id ? summary(ref.request_id) : null }];
+			const writer = summaryWriters.get(message.seq);
+			return [{ kind: 'message', position: message.position ?? message.seq, message,
+				...(writer?.kind === 'known' ? { summaryModel: writer.responseModel || writer.requestedModel } : {}), author: this.pageAuthor(ref?.author_json ?? null, message), requestId: ref?.request_id ?? null, sessionId: ref?.session_id ?? null, attempts: ref?.request_id ? summary(ref.request_id) : null }];
 		});
 		const live = source === null ? unlinked.filter(row => row.state === 'pending' || row.state === 'succeeded') : [];
 		const partials = this.chunkTexts(live.flatMap(row => row.attempt_id !== null && row.partial_response ? [row.attempt_id] : []), 'partial');

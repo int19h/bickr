@@ -103,11 +103,12 @@ function expectFailedRepairsWithoutPause() {
 	const failedEvents = storage.sql.exec<{ error: string }>(
 		"SELECT json_extract(payload_json, '$.error') AS error FROM events WHERE type = 'compaction' AND json_extract(payload_json, '$.status') = 'failed'",
 	).toArray();
-	expect(failedEvents).toEqual([{ error: message }]);
+	expect(failedEvents).toEqual([{ error: expect.stringContaining(message) }]);
+	expect(failedEvents[0]?.error).not.toMatch(/paused|This visit ended/);
 	const log = new AgentLogStore(storage);
 	const sessions = storage.sql.exec<{ id: string }>('SELECT id FROM compaction_sessions ORDER BY rowid').toArray();
 	expect(sessions.map(({ id }) => log.session(id).outcome)).toEqual([
-		{ kind: 'failed', error: { kind: 'validation', issue: 'non_reducing_compaction', message } },
+		{ kind: 'failed', error: { kind: 'validation', issue: 'non_reducing_compaction', message: expect.stringContaining(message) } },
 		expect.objectContaining({ kind: 'succeeded' }),
 	]);
 }
