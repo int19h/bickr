@@ -179,6 +179,7 @@ export class ProviderRequestError extends Error {
 	readonly transportStatus: number;
 	readonly providerError?: ProviderErrorCause;
 	routingAttempt?: ProviderRoutingAttempt;
+	compactionNativeAccessFields?: { type: unknown; code: unknown };
 	readonly rawResponse?: string;
 	readonly responseId?: string;
 	readonly responseModel?: string;
