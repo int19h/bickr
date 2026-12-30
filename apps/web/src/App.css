@@ -8890,6 +8890,13 @@ button.inference-model-name:hover { text-decoration: underline; }
 .agent-log-success {
 	color: var(--loop-tool-ink);
 }
+.agent-log-warning {
+	padding: 8px 12px;
+	border: 1px solid var(--loop-summary-border);
+	border-radius: 8px;
+	background: var(--paper-2);
+	color: var(--ink);
+}
 .agent-log-notice {
 	text-align: center;
 	color: var(--ink-3);

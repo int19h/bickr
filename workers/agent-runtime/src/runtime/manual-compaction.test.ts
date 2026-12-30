@@ -9,7 +9,7 @@ import { AgentLogStore, agentLogFailure } from './agent-log-store';
 import { RuntimeMessageStore } from './message-store';
 import { createRuntimeTestStorage, type RuntimeTestStorage } from './sqlite-test-helper';
 import { testResultContext } from './result-render-context.test-support';
-import { CompactionSummaryMissingError, PersistentCompactionReductionFailureError, ProviderStructuredOutputValidationError, ProviderCompactionOutputLimitError, ProviderCompactionRequestError, ProviderRequestError, ProviderRequestTimeoutError, TickStoppedError, type CompactionReasoningDiagnostic } from '../errors';
+import { CompactionSummaryMissingError, PersistentCompactionReductionFailureError, ProviderStructuredOutputValidationError, ProviderCompactionOutputLimitError, ProviderCompactionRequestError, ProviderRequestError, ProviderRequestTimeoutError, RepeatedCompactionSummaryError, TickStoppedError, type CompactionReasoningDiagnostic } from '../errors';
 import { botText } from '../localization';
 import { providerBodyReadTimeoutMs } from '../constants';
 
@@ -99,6 +99,21 @@ it('returns an error after a later batch fails while retaining the earlier summa
 	expect((await post(instance)).status).toBe(422);
 	expect(logs.session(sessionId()).outcome).toMatchObject({ kind: 'partial', failedBatchCount: 1, error: { issue: 'non_reducing_compaction' } });
 	expect(messages.activeLoopMessageRows().some(row => row.origin === 'compaction')).toBe(true);
+});
+
+it('keeps earlier manual progress and reports a later repeated summary', async () => {
+	const retained = append();
+	const instance = runtime();
+	instance.compactLoopMessageBatchesForSession.mockImplementation(async (_context: unknown, _bot: unknown, _settings: unknown, runId: string) => {
+		summary(runId);
+		throw new RepeatedCompactionSummaryError();
+	});
+	const response = await post(instance);
+	const message = 'The model repeated the previous summary and left out newer activity.';
+	expect(response.status).toBe(422);
+	expect(await response.json()).toMatchObject({ message, details: { compactionFailure: { kind: 'validation', issue: 'repeated_summary', message } } });
+	expect(logs.session(sessionId()).outcome).toMatchObject({ kind: 'partial', failedBatchCount: 1, error: { issue: 'repeated_summary', message } });
+	expect(messages.activeLoopMessageRows().map(row => row.seq)).toEqual([retained.seq, retained.seq + 1]);
 });
 
 it('accepts before a 130-second provider operation and retains a partial result after disconnect', async () => {

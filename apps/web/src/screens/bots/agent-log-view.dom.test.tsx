@@ -339,6 +339,13 @@ describe('Loop detail views', () => {
 		expect(container.textContent).toContain('summary_not_shorter');
 		expect(container.textContent).toContain('1 batch failed');
 	});
+	it('shows the warning when a reloaded session accepted a repeat', () => {
+		const session = { ...sessionFixture, trigger: { kind: 'admission' as const } };
+		act(() => root.render(<AgentLogSessionModal session={{ ...session, outcome: { kind: 'succeeded', summarySeq: 10 } }} onClose={() => {}} />));
+		expect(container.querySelector('.agent-log-warning')).toBeNull();
+		act(() => root.render(<AgentLogSessionModal session={{ ...session, outcome: { kind: 'succeeded', summarySeq: 10, acceptedRepeat: true } }} onClose={() => {}} />));
+		expect(container.querySelector('.agent-log-warning')?.textContent).toBe('Bickr accepted a repeated summary so the visit could continue. Newer activity may be missing from memory.');
+	});
 	it.each([
 		['skipped', 'Compaction skipped'],
 		['future', 'Unknown compaction outcome'],

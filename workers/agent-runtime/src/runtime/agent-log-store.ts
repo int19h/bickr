@@ -10,6 +10,7 @@ import { InputError } from '@bickr/shared/validation';
 import { ProviderTransportError } from '@bickr/shared/provider-transport';
 import {
 	CompactionFallbackFailure, CompactionReasoningRefusalError, CompactionHistoryChangedError, CompactionSummaryMissingError, PersistentCompactionReductionFailureError,
+	RepeatedCompactionSummaryError,
 	PromptContextBudgetExceededError, PromptContextCompactionLimitError,
 	ProviderCompactionOutputLimitError, ProviderCompactionRequestError, ProviderEmptyResponseError, ProviderOutputLimitError,
 	ProviderLoopRequestError, ProviderRequestError, ProviderRequestTimeoutError,
@@ -96,7 +97,7 @@ export function agentLogFailure(error: unknown): AgentLogFailure {
 			? { kind: 'provider_error', status: null, errorType: error.kind, message: error.message }
 			: { kind: 'validation', issue: error.kind, message: error.message };
 	}
-	if (error instanceof CompactionSummaryMissingError || error instanceof CompactionHistoryChangedError) return { kind: 'validation', issue: error.kind, message: error.message };
+	if (error instanceof CompactionSummaryMissingError || error instanceof CompactionHistoryChangedError || error instanceof RepeatedCompactionSummaryError) return { kind: 'validation', issue: error.kind, message: error.message };
 	if (error instanceof PersistentCompactionReductionFailureError) return { kind: 'validation', issue: 'non_reducing_compaction', message: error.message };
 	if (error instanceof ProviderStructuredOutputValidationError) return { kind: 'validation', issue: error.validationIssue ?? null, message: error.message };
 	if (error instanceof CompactionReasoningRefusalError) return { kind: 'validation', issue: error.refusal.kind, message: error.message };
@@ -312,14 +313,17 @@ export class AgentLogStore {
 		if (messageSeqs.length === 0) return writers;
 		// Retries share a request. An active response belongs to its latest attempt.
 		// Keep both names: OpenRouter can answer an alias or router with a concrete model.
+		// A stale attempt can have succeeded before admission committed a repeat.
 		const rows = this.storage.sql.exec<{ seq: number; requested_model: string | null; response_model: string | null }>(
 			`SELECT m.seq,
 				COALESCE(json_extract(a.attribution_json, '$.model'), u.requested_model) AS requested_model,
 				COALESCE(u.response_model, json_extract(a.outcome_json, '$.responseModel')) AS response_model
 			 FROM loop_messages m
+			 LEFT JOIN compaction_sessions s ON m.origin = 'compaction' AND s.id = m.session_id
 			 LEFT JOIN inference_attempts a ON a.id = (
 				SELECT latest.id FROM inference_attempts latest WHERE latest.request_id = m.request_id
-				 AND (m.origin != 'compaction' OR json_extract(latest.outcome_json, '$.kind') = 'success') ORDER BY latest.id DESC LIMIT 1
+				 AND (m.origin != 'compaction' OR (json_extract(latest.outcome_json, '$.kind') = 'success'
+				  AND CASE WHEN json_valid(s.outcome_json) THEN json_extract(s.outcome_json, '$.acceptedRepeat') END IS NOT 1)) ORDER BY latest.id DESC LIMIT 1
 			 )
 			 LEFT JOIN provider_usage u ON u.id = a.usage_id
 			 WHERE m.seq IN (SELECT value FROM json_each(?))`,
