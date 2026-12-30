@@ -5508,10 +5508,7 @@ export class BotRuntime {
 					// an output-limited batch before sending a smaller request.
 					throw error;
 				}
-				if (visitEnd) {
-					if (compactionFailureClass(error) === 'other') throw error;
-					if (!sameCompactionHistory(visitEnd.history, this.activeLoopMessageRows())) throw new CompactionHistoryChangedError();
-				}
+				if (visitEnd && !sameCompactionHistory(visitEnd.history, this.activeLoopMessageRows())) throw new CompactionHistoryChangedError();
 				const input: CompactionAttemptTransitionInput = visitEnd ? {
 					kind: 'transport_error', cause: runtimeErrorCause(error),
 					retry: compactionFailureClass(error) === 'provider' ? routingRetry.retry(error, attemptState.providerAttempt, attemptState.previousRetryKey) : undefined,
@@ -8180,33 +8177,43 @@ export class BotRuntime {
 		bot: RuntimeBotDocument, settings: LocalizedProviderSettings, runId: string, signal: AbortSignal,
 		inputBoundary: CompactionInputBoundary,
 	): Promise<void> {
-		const budgetBot = await this.botWithCurrentRuntimeBudget(bot);
-		const history = this.activeLoopMessageRows();
-		const context = await buildResultRenderContext(this.runDataBindings().BICKR_D1, budgetBot, resultViewsFromRows(history));
-		const window = effectiveContextWindowTokensForModel(settings, effectiveTickSettings(budgetBot.tickSettings).contextWindowTokens);
-		const { tools } = providerToolsForBotRound(budgetBot, settings);
-		const mode = providerCompactionMode(settings);
-		const toolCalls = providerToolCallsForSettings(settings);
-		const calibration = this.textTokenCalibration(settings.model);
-		const rows = this.compactionCandidateRows();
-		const { estimates, contextMessagesBySeq } = this.filteredProviderHistoryRowsForSelection(context, rows, settings, calibration);
-		const limits = this.compactionSummaryLimitsForRows(budgetBot, rows, contextMessagesBySeq, calibration, tools, mode, window, toolCalls);
-		const messages = providerMessagesWithPrefillCompatibility(settings.text, settings,
-			this.activeProviderRequestMessages(context, budgetBot, settings, tools, toolCalls));
-		const { promptTokens } = this.estimateProviderPromptTokens(settings, messages, tools);
-		if (promptTokens <= limits.nextCompactionTokens) return;
-		const selection = this.compactionRowSelectionForEstimatedBudget(context, budgetBot, settings, rows, tools, mode, window, {
-			requireMinimumSelectedTokens: true, olderInput: { ...inputBoundary, runId },
-		});
-		if (!selection.rows.length) return;
 		try {
+			const budgetBot = await this.botWithCurrentRuntimeBudget(bot);
+			const history = this.activeLoopMessageRows();
+			const context = await buildResultRenderContext(this.runDataBindings().BICKR_D1, budgetBot, resultViewsFromRows(history));
+			const window = effectiveContextWindowTokensForModel(settings, effectiveTickSettings(budgetBot.tickSettings).contextWindowTokens);
+			const { tools } = providerToolsForBotRound(budgetBot, settings);
+			const mode = providerCompactionMode(settings);
+			const toolCalls = providerToolCallsForSettings(settings);
+			const calibration = this.textTokenCalibration(settings.model);
+			const rows = this.compactionCandidateRows();
+			const { estimates, contextMessagesBySeq } = this.filteredProviderHistoryRowsForSelection(context, rows, settings, calibration);
+			const limits = this.compactionSummaryLimitsForRows(budgetBot, rows, contextMessagesBySeq, calibration, tools, mode, window, toolCalls);
+			const messages = providerMessagesWithPrefillCompatibility(settings.text, settings,
+				this.activeProviderRequestMessages(context, budgetBot, settings, tools, toolCalls));
+			const { promptTokens } = this.estimateProviderPromptTokens(settings, messages, tools);
+			if (promptTokens <= limits.nextCompactionTokens) return;
+			const selection = this.compactionRowSelectionForEstimatedBudget(context, budgetBot, settings, rows, tools, mode, window, {
+				requireMinimumSelectedTokens: true, olderInput: { ...inputBoundary, runId },
+			});
+			if (!selection.rows.length) return;
 			await this.compactLoopMessageRows(context, budgetBot, settings, runId, signal, selection.rows, 'auto', {
 				compactionMaxCharacters: limits.maxLength, compactionMaxCompletionTokens: limits.maxCompletionTokens,
 				estimatedContextTokens: estimates.reduce((total, row) => total + row.contextTokens, 0),
 				estimatedPromptTokens: promptTokens, threshold: limits.nextCompactionTokens, ...compactionSelectionMetrics(selection),
 			}, undefined, undefined, undefined, { kind: 'visit_end', history });
 		} catch (error) {
-			if (!(error instanceof CompactionHistoryChangedError) && compactionFailureClass(error) === 'other') throw error;
+			if (error instanceof TickStoppedError || isAbortError(error)) throw error;
+			if (signal.aborted) throw new TickStoppedError();
+			const cause = runtimeErrorCause(error instanceof ProviderCompactionRequestError ? error.originalError : error);
+			// The visit log already has attempt details. Worker logs may only carry structured diagnostics.
+			console.warn('visit-end compaction failed', {
+				runId,
+				cause: typeof cause === 'string' ? { kind: 'runtime_error' } : {
+					kind: cause.kind,
+					...('status' in cause ? { status: cause.status } : {}),
+				},
+			});
 		}
 	}
 

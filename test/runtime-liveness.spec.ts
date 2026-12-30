@@ -225,6 +225,75 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 		await runInDurableObject(stub, (_, state) => expect(new RunLiveness(state.storage).read()).toBeNull());
 	});
 
+	it.each([
+		{ failure: 'D1 overload', status: 'completed', cause: 'service_busy' },
+		{ failure: 'unexpected error', status: 'completed', cause: 'runtime_error' },
+		{ failure: 'Stop', status: 'stopped', cause: undefined },
+		{ failure: 'lost lease', status: 'stopped', cause: undefined },
+	])('handles $failure while preparing the visit-end summary', async ({ failure, status, cause }) => {
+		const { bot, stub, runId } = await running(`visit-end-${failure.toLowerCase().replaceAll(' ', '-')}`);
+		const document = await botById(testEnv.BICKR_KV, testEnv.BICKR_D1, bot.id);
+		const text = botText('en');
+		await runInDurableObject(stub, async (instance, state) => {
+			const runtime = instance as unknown as InspectRuntime & {
+				appendLoopMessage(context: typeof testResultContext, run: string, message: BotInferenceSubmissionMessage, origin: 'provider_response' | 'tool_result'): unknown;
+				renewProgressLease(botId: string, run: string, signal: AbortSignal): Promise<void>;
+			};
+			const readHistory = () => state.storage.sql.exec(
+				"SELECT * FROM loop_messages WHERE run_id = ? AND origin IN ('provider_response', 'tool_result') ORDER BY seq", runId,
+			).toArray();
+			let history: ReturnType<typeof readHistory> = [];
+			const provider = vi.spyOn(runtime, 'runProviderLoop').mockImplementationOnce(async () => {
+				runtime.appendLoopMessage(testResultContext, runId, {
+					role: 'assistant', tool_calls: [{ id: 'read', type: 'function', function: { name: 'read_note', arguments: '{"id":"memory"}' } }],
+				}, 'provider_response');
+				runtime.appendLoopMessage(testResultContext, runId, attachToolResultView({ role: 'tool', tool_call_id: 'read', content: '' }, {
+					...resultViewBase(text, document.createdAt), kind: 'read_note', id: 'memory', content: 'Private history.',
+					links: [{ ref: { kind: 'participant', entityId: bot.id, handle: document.handle }, deleted: false }],
+				}), 'tool_result');
+				history = readHistory();
+				return { toolCallCount: 1, spotlightMutationCount: 0, logOffCalled: false };
+			});
+			const signal = runtime.activeAbortController!.signal;
+			const original = runtime.env;
+			let contextRead = false;
+			const { binding } = recordD1Calls(original.BICKR_D1, async ({ queries }) => {
+				if (!queries[0]?.sql.startsWith("SELECT 'participant' AS kind, bot_id AS id, handle")) return;
+				contextRead = true;
+				if (failure === 'D1 overload') throw new Error(d1OverloadMessage);
+				if (failure === 'unexpected error') throw new Error('Private history. Internal renderer failure.');
+				if (failure === 'Stop') {
+					await runtime.stopTick(bot.id);
+					signal.throwIfAborted();
+				}
+				if (failure === 'lost lease') {
+					await original.BICKR_D1.prepare('UPDATE bot_runtime_index SET active_run_id = ? WHERE bot_id = ? AND active_run_id = ?')
+						.bind('replacement-run', bot.id, runId).run();
+					await runtime.renewProgressLease(bot.id, runId, signal);
+				}
+			});
+			const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+			runtime.env = { ...original, BICKR_D1: withD1OverloadBoundary(binding as unknown as D1Database, { sleep: async () => {} }) as unknown as D1DatabaseLike };
+			try {
+				expect(await runtime.runAdmittedTick(bot.id, 'manual', {}, {
+					bot: { ...document, text },
+					providerSettings: { text, apiKey: 'fixture', baseUrl: 'https://provider.test/v1', model: 'fixture', toolCalls: 'at_will', temperature: 0.2 },
+					runId, abortController: runtime.activeAbortController!, mode: 'normal', setupMode: 'continuation',
+				})).toMatchObject({ status });
+				expect(contextRead).toBe(true);
+				expect(history).toHaveLength(2);
+				expect(readHistory()).toEqual(history);
+				expect(state.storage.sql.exec('SELECT id FROM compaction_sessions').toArray()).toEqual([]);
+				expect(warn.mock.calls.filter(([label]) => label === 'visit-end compaction failed')).toEqual(cause
+					? [['visit-end compaction failed', { runId, cause: { kind: cause } }]] : []);
+			} finally {
+				runtime.env = original;
+				warn.mockRestore();
+				provider.mockRestore();
+			}
+		});
+	});
+
 	it('completes the visit after a rejected summary and keeps a thought pending', async () => {
 		const { bot, stub, runId } = await running('last-large-result');
 		const document = await botById(testEnv.BICKR_KV, testEnv.BICKR_D1, bot.id);
