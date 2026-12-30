@@ -48,6 +48,7 @@ import {
 } from "./runtime-read-gate";
 import {
 	formatTickIntervalMinutes,
+	isPendingRuntimeCompactionToast,
 	isRuntimeCompactionToast,
 	mergeLifecycleEvents,
 	mergeLoopMessages,
@@ -553,6 +554,7 @@ export function BotRuntimePanel({
 				}
 				const terminal = event.type === "tick_completed" || event.type === "tick_failed" || event.type === "tick_stopped";
 				if (terminal) {
+					setMessage((current) => isPendingRuntimeCompactionToast(current) ? "" : current);
 					rememberEndedRun(event.runId);
 					noteDetailChange();
 					setLoopEntries(current => current.filter(entry => entry.kind !== 'live' || entry.runId !== event.runId));

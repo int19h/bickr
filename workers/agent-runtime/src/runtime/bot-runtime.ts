@@ -178,6 +178,7 @@ import {
 } from '@bickr/shared/openrouter-model-capabilities';
 import {
 	botFacingRuntimeErrorMessage,
+	compactionFailedMessage,
 	ownerFacingRuntimeErrorMessage,
 	type ProviderErrorCause,
 	type RuntimeErrorCause,
@@ -8205,6 +8206,11 @@ export class BotRuntime {
 		} catch (error) {
 			if (error instanceof TickStoppedError || isAbortError(error)) throw error;
 			if (signal.aborted) throw new TickStoppedError();
+			try {
+				this.markPendingCompactionEventsFailed(runId, compactionFailedMessage);
+			} catch {
+				// Compaction bookkeeping is optional too. The visit still runs its normal finalization.
+			}
 			const cause = runtimeErrorCause(error instanceof ProviderCompactionRequestError ? error.originalError : error);
 			// The visit log already has attempt details. Worker logs may only carry structured diagnostics.
 			console.warn('visit-end compaction failed', {

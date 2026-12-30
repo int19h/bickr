@@ -341,6 +341,89 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 		expect(notice).toBeNull();
 	});
 
+	it('settles visit-end compaction when the lease renewal fails after a valid answer', async () => {
+		const { bot, stub, runId } = await running('last-summary-renewal');
+		const document = await botById(testEnv.BICKR_KV, testEnv.BICKR_D1, bot.id);
+		const text = botText('en');
+		const participant = { ...document, text, tickSettings: { ...document.tickSettings, contextWindowTokens: 40_000 } };
+		await runInDurableObject(stub, async (instance, state) => {
+			const runtime = instance as unknown as InspectRuntime & {
+				appendLoopMessage(context: typeof testResultContext, run: string, message: BotInferenceSubmissionMessage, origin: 'provider_response' | 'tool_result'): unknown;
+				fetchProviderCompactionResponse(): Promise<unknown>;
+				broadcastControl(message: { type: string; event?: BotRuntimeEvent }): void;
+			};
+			const historyRows = () => state.storage.sql.exec(
+				"SELECT seq, message_json, compacted_by FROM loop_messages WHERE run_id = ? AND origin IN ('provider_response', 'tool_result', 'compaction') ORDER BY seq", runId,
+			).toArray();
+			let history: ReturnType<typeof historyRows> = [];
+			const provider = vi.spyOn(runtime, 'runProviderLoop').mockImplementationOnce(async () => {
+				runtime.appendLoopMessage(testResultContext, runId, {
+					role: 'assistant', tool_calls: [{ id: 'last', type: 'function', function: { name: 'read_note', arguments: '{"id":"last"}' } }],
+				}, 'provider_response');
+				runtime.appendLoopMessage(testResultContext, runId, attachToolResultView({ role: 'tool', tool_call_id: 'last', content: '' },
+					{ ...resultViewBase(text, document.createdAt), kind: 'read_note', id: 'last', content: 'Large last result. '.repeat(14_000), links: [] }), 'tool_result');
+				history = historyRows();
+				return { toolCallCount: 1, spotlightMutationCount: 0, logOffCalled: false };
+			});
+			const earlier = {
+				complete: { status: 'complete', summary: 'Earlier summary.' },
+				failed: { status: 'failed', error: 'Earlier specific failure.' },
+			};
+			runtime.appendEvent(runId, 'compaction', earlier.complete);
+			runtime.appendEvent(runId, 'compaction', earlier.failed);
+			const broadcast = vi.spyOn(runtime, 'broadcastControl');
+			const summarize = vi.spyOn(runtime, 'fetchProviderCompactionResponse').mockResolvedValue({
+				content: 'Summary of reading the last note.', responseId: 'note-summary', responseModel: 'fixture',
+				usage: { promptTokens: 30_000, completionTokens: 900, totalTokens: 30_900, cachedTokens: 0, reasoningTokens: 100, cost: 0.2, raw: { total_tokens: 30_900, cost: 0.2 } },
+			});
+			const original = runtime.env;
+			let renewalFailed = false;
+			const { binding } = recordD1Calls(original.BICKR_D1, async ({ queries }) => {
+				if (renewalFailed || !summarize.mock.calls.length || !queries[0]?.sql.includes('SET lease_expires_at = ?')) return;
+				renewalFailed = true;
+				throw new Error(d1OverloadMessage);
+			});
+			const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+			runtime.env = { ...original, BICKR_D1: withD1OverloadBoundary(binding as unknown as D1Database, { sleep: async () => {} }) as unknown as D1DatabaseLike };
+			try {
+				expect(await runtime.runAdmittedTick(bot.id, 'manual', {}, {
+					bot: participant,
+					providerSettings: { text, apiKey: 'fixture', baseUrl: 'https://provider.test/v1', model: 'fixture', toolCalls: 'at_will', temperature: 0.2 },
+					runId, abortController: runtime.activeAbortController!, mode: 'normal', setupMode: 'continuation',
+				})).toEqual({ runId, status: 'completed' });
+				expect(renewalFailed).toBe(true);
+				expect(summarize).toHaveBeenCalledOnce();
+				expect(warn.mock.calls.filter(([label]) => label === 'visit-end compaction failed')).toEqual([
+					['visit-end compaction failed', { runId, cause: { kind: 'service_busy' } }],
+				]);
+				const events = state.storage.sql.exec<{ seq: number; payload_json: string }>(
+					"SELECT seq, payload_json FROM events WHERE run_id = ? AND type = 'compaction' ORDER BY seq", runId,
+				).toArray();
+				const failed = { status: 'failed', error: 'Loop context compaction failed.' };
+				expect(events.map(event => JSON.parse(event.payload_json))).toEqual([earlier.complete, earlier.failed, expect.objectContaining(failed)]);
+				const seq = events[2]!.seq;
+				expect(broadcast.mock.calls.flatMap(([message]) => message.event?.seq === seq ? [message.event.payload] : [])).toEqual([
+					expect.objectContaining({ status: 'pending' }), expect.objectContaining(failed),
+				]);
+				expect(state.storage.sql.exec(
+					"SELECT json_extract(outcome_json, '$.kind') AS outcome FROM compaction_sessions WHERE run_id = ?", runId,
+				).toArray()).toEqual([{ outcome: 'failed' }]);
+				expect(state.storage.sql.exec(
+					"SELECT r.state, json_extract(a.outcome_json, '$.kind') AS outcome, u.total_tokens, u.cost FROM inference_requests r JOIN inference_attempts a ON a.request_id = r.id JOIN provider_usage u ON u.id = a.usage_id WHERE r.run_id = ?", runId,
+				).toArray()).toEqual([{ state: 'succeeded', outcome: 'success', total_tokens: 30_900, cost: 0.2 }]);
+				expect(state.storage.sql.exec('SELECT id FROM provider_usage WHERE run_id = ?', runId).toArray()).toHaveLength(1);
+				expect(history).toHaveLength(2);
+				expect(historyRows()).toEqual(history);
+			} finally {
+				runtime.env = original;
+				warn.mockRestore();
+				summarize.mockRestore();
+				provider.mockRestore();
+				broadcast.mockRestore();
+			}
+		});
+	});
+
 	it.each([
 		{ handle: 'compaction-output-notice', kind: 'compaction_output', outcome: 'none' },
 		{ handle: 'compaction-reduction-notice', kind: 'reduction', outcome: 'confirmed' },

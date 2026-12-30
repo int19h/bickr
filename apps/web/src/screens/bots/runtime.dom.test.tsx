@@ -449,6 +449,20 @@ describe('panel event cursor', () => {
 		expect(pendingMessages.at(-1)?.path).not.toContain('afterEvent=9');
 	});
 
+	it.each([false, true])('settles live compaction progress at visit end with a failed update: %s', async failedUpdate => {
+		await answerMessages(0, []);
+		const socket = MonitorSocket.instances[0]!;
+		const event = runtimeEvent(1, 'run-live', 'compaction');
+		await act(async () => socket.emit({ type: 'event', event: { ...event, payload: { status: 'pending' } } }));
+		expect(container.textContent).toContain('Compacting loop context...');
+		if (failedUpdate) {
+			await act(async () => socket.emit({ type: 'event', event: { ...event, payload: { status: 'failed' } } }));
+		}
+		await act(async () => socket.emit({ type: 'event', event: runtimeEvent(2, 'run-live', 'tick_completed') }));
+		expect(container.textContent).not.toContain('Compacting loop context...');
+		if (failedUpdate) expect(container.textContent).toContain('Loop context compaction failed.');
+	});
+
 	it('clears a stale compaction toast when the monitor opens again', async () => {
 		await answerMessages(0, []);
 		const socket = MonitorSocket.instances[0]!;
