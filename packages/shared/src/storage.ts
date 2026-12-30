@@ -57,9 +57,8 @@ export const kvKeys = {
 	// The vector reindex cursor is retained only until a complete pass over the
 	// searchable entity indexes finishes, then deleted before the next pass.
 	searchVectorReindexCursor: "v1:maintenance:search-vector-reindex-cursor",
-	// One bounded cursor rotating the notification prune through the tombstoned
-	// rows of bots_index. It is retained only while a rotation is incomplete: the
-	// prune deletes it on the pass that reaches the last tombstone.
+	// One permanent checkpoint for the notification prune in bots_index, retained
+	// after catch-up so later runs only sweep new tombstones.
 	notificationTombstonedBotSweepCursor: "v1:maintenance:notification-tombstoned-bot-sweep-cursor",
 	// One bounded cursor per orphan rotation, naming the arm it stopped in and
 	// its keyset position there. Retained only while a rotation is incomplete:
