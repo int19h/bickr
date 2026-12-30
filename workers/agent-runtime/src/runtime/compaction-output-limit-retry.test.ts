@@ -541,6 +541,20 @@ describe('fallback summary model', () => {
 		expect(requests.map(request => request.model)).toEqual([model, destination]);
 	});
 
+	it('does not learn a new reasoning floor from the fallback provider', async () => {
+		reply('Private memory. ' + 'm'.repeat(20_000));
+		const { run, runtime, requests } = harness({ neededTokens: 1_000, onRequest: () => Response.json({ error: { message: 'Provider failed' } }, { status: 500 }) });
+		const targetReasoning = runtime.compactionReasoningForSettings(fallbackSettings);
+		runtime.resolveCompactionFallback = async () => ({ kind: 'ready', target: {
+			settings: fallbackSettings, contextWindowTokens: 32_000, maxOutputTokens: 6_000,
+			reasoning: { ...targetReasoning, selection: { kind: 'reasoning_disabled' }, runtimeFallback: { kind: 'unknown_model', selection: { kind: 'model_default' } } },
+		} });
+		runtime.unknownModelCompactionReasoningFailure = vi.fn(() => ({ kind: 'reasoning_rejected' }));
+		await expect(run.manual()).rejects.toMatchObject({ disposition: 'failed' });
+		expect(requests.map(request => request.model)).toEqual([model, destination]);
+		expect(runtime.unknownModelCompactionReasoningFailure).not.toHaveBeenCalled();
+	});
+
 	it('does not pause or retry when the fallback also returns unusable output', async () => {
 		const seq = reply('Private memory. ' + 'm'.repeat(20_000));
 		const { run, runtime, requests } = harness({ neededTokens: 30_000 });

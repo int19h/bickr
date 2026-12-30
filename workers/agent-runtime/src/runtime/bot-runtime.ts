@@ -5325,8 +5325,10 @@ export class BotRuntime {
 		const effectiveProviderTools = providerTools ?? providerCompactionToolsForMode(settings.text, limits, undefined, mode);
 		const routingRetry = new ProviderRoutingRetry(settings.providerRouting);
 		const modelContext = modelContextWindowTokensForModel(settings.model, settingsUseOpenRouter(settings));
+		const reasoning = initialReasoning ?? this.compactionReasoningForSettings(settings);
 		let plan = CompactionAttemptPlan.start({
-			initialReasoning: initialReasoning ?? this.compactionReasoningForSettings(settings),
+			// The fallback's one request must not replace this participant's learned floor.
+			initialReasoning: singlePass?.quoted ? { ...reasoning, runtimeFallback: { kind: 'none' } } : reasoning,
 			maxProviderAttempts: singlePass ? 1 : providerMaxAttempts,
 			maxSchemaRepairAttempts: singlePass ? 0 : providerStructuredOutputRepairAttempts,
 		});
