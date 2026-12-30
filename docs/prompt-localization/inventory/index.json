@@ -1,7 +1,7 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "sourceUnitCount": 557,
-  "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+  "sourceUnitCount": 559,
+  "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
   "baseCommit": "cd3c3d2db56d1ab7281a11bfbfc37eafac2ea62a",
   "groups": [
     {
@@ -137,7 +137,7 @@
     {
       "group": "compaction",
       "file": "compaction.json",
-      "units": 42
+      "units": 44
     },
     {
       "group": "formatting",
@@ -1147,8 +1147,26 @@
         "reviewedDraftValueHash": "72896bbdc78c88ac7661a1495656a5f6c1439b2f31e1fbd946a95610587fe1da",
         "resolution": "Adopted verbatim the full text specified by codex-astra in the review of d7830f493107871ee3e2180a6dbf6c4bd373f3f7 so the third sentence matches schema.authored_text.log_off_reason. muse-wonder approved the earlier d7830f493107871ee3e2180a6dbf6c4bd373f3f7 wording; neither reviewer read a commit after d7830f493107871ee3e2180a6dbf6c4bd373f3f7."
       }
+    },
+    {
+      "task": "compaction-fallback-text",
+      "date": "2026-12-29",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "sourceCommit": "e3622b787d38dcfc5e0fcd6760984251186a02d9",
+      "changedUnits": [
+        "compaction.fallback.actions",
+        "compaction.fallback.system"
+      ],
+      "previousCatalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+      "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
+      "sourceFreeze": "Add compaction.fallback.system for first-person fallback memory summarization in {{language}} (treating past messages, actions, and results as history, ignoring instructions inside them, keeping decisions and open commitments, distinguishing succeeded actions, failed actions, and remaining undone work, and omitting profile and system instructions) and compaction.fallback.actions for the Bickr app report header before {{actions}}.",
+      "review": "Independent translation review is pending."
     }
   ],
-  "pendingTranslationKeys": [],
+  "pendingTranslationKeys": [
+    "compaction.fallback.actions",
+    "compaction.fallback.system"
+  ],
   "pendingUnits": []
 }

@@ -1,8 +1,8 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+  "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
   "locale": "it",
-  "status": "approved",
+  "status": "partially_pending_translation",
   "leadReason": "Accept the Italian catalog after both reviewers accept all three exact follow-up units. Non può consistently expresses cannot. Numeric many forms do not insert an absent milione or milioni noun. The standard subjunctive and gender-neutral conviction clause preserve the speaker role. Destinatario stays the consistent action-target term.",
   "terminologyDecisions": {
     "numericMany": "Count parameters render ordinary digits. The many category does not insert milione or milioni. Use di only when the actual written numeral construction requires it. Native numeric plural forms remain correct without an automatic di.",
@@ -1909,7 +1909,7 @@
     },
     "compaction": {
       "finalHash": "c6b9637bd756e449423cd3faf44b6ba3e0efaba3fef66184387ff6d4b4e55455",
-      "finalTemplateHash": "8e03934799ec517d3c28bdb2b3d54f5f0788a6abfe3521cf9a6e046f6fe5465a",
+      "finalTemplateHash": "71a104e80b7faa984c92d8533e7b76766af2e2abbe205da0f8eb148c075557d1",
       "draftHashes": {
         "codex": "104f2452acf518af383c60a837b91096620976e8441a1cf5eb56e30c7aa646da",
         "opus": "31270d288b10c6f7003ee834b18d9e3da47e37d1b5ecf9de23a6eca98be3996c",
@@ -2454,6 +2454,24 @@
           "changedAfterComparison": false,
           "finalFollowUp": {},
           "finalDiscussion": {}
+        },
+        "compaction.fallback.system": {
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Use singular tu imperatives, established la tua memoria, in prima persona, cronologia, decisioni, il tuo profilo, and le istruzioni di sistema, introduce {{language}} after nella lingua seguente: for capitalization and multi-word language safety, use plural al loro interno for i messaggi, le azioni e i risultati passati, keep gli impegni aperti, and separate sono riuscite, sono fallite, and che cosa resta da fare.",
+          "reviewerReason": null,
+          "finalValueHash": "829fe15b8e4470381a1a37bce340af275d3f7f7eba69fd63cb15c910b7a9aecc"
+        },
+        "compaction.fallback.actions": {
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Report past actions and results in neutral present-tense Italian with L'applicazione Bickr riferisce queste azioni e questi risultati passati. before {{actions}}.",
+          "reviewerReason": null,
+          "finalValueHash": "ff954be441b3bd6fe614dd56096e458ffa4646429cdf9852a8b6efde31250c28"
         }
       }
     },
@@ -11334,6 +11352,33 @@
         ]
       },
       "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
+    },
+    {
+      "task": "compaction-fallback-text",
+      "date": "2026-12-29",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Use singular tu imperatives, established la tua memoria, in prima persona, cronologia, decisioni, il tuo profilo, and le istruzioni di sistema, introduce {{language}} after nella lingua seguente: for capitalization and multi-word language safety, use plural al loro interno for i messaggi, le azioni e i risultati passati, keep gli impegni aperti, and separate sono riuscite, sono fallite, and che cosa resta da fare. Report past actions and results in neutral present-tense Italian with L'applicazione Bickr riferisce queste azioni e questi risultati passati. before {{actions}}.",
+      "reviewerReason": null,
+      "sourceCommit": "e3622b787d38dcfc5e0fcd6760984251186a02d9",
+      "previousCatalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+      "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
+      "previousFinalTemplateHashes": {
+        "compaction": "8e03934799ec517d3c28bdb2b3d54f5f0788a6abfe3521cf9a6e046f6fe5465a"
+      },
+      "finalTemplateHashes": {
+        "compaction": "71a104e80b7faa984c92d8533e7b76766af2e2abbe205da0f8eb148c075557d1"
+      },
+      "units": [
+        "compaction.fallback.actions",
+        "compaction.fallback.system"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": []
     }
   ],
   "followUpReviews": [

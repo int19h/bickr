@@ -1,8 +1,8 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+  "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
   "locale": "hi",
-  "status": "approved",
+  "status": "partially_pending_translation",
   "leadReason": "Accept the Hindi catalog after both reviewers accept all four exact follow-ups. Native time phrases preserve direction and units. Count labels and universal item commands cover zero and one without speaker gender. Website visits, comments, annotations, profiles, and tool-result terminology are consistent. The cycle rule uses an explicit ban without a blanket claim about चाहिए.",
   "terminologyDecisions": {
     "visit": "विज़िट for a Bickr website visit. यात्रा is understandable but can suggest travel.",
@@ -1922,7 +1922,7 @@
     },
     "compaction": {
       "finalHash": "71f7ee1b7226cfd2542cb05566c90a602f5632b79a06ba75c8fff5d51758ec20",
-      "finalTemplateHash": "78be2c549ef61575b0b57cea6a49ce6213c492a4c85fbe3b254b8f8449baa5cd",
+      "finalTemplateHash": "f9d14ae4133e0dc63c237b498e11c2434724b8a1a25a1b92e24a94f3c63ed053",
       "draftHashes": {
         "codex": "2218a4885b0f7bf1ca8c95f2b9386b9f61f88715a914f15756fafeff9c52c5e8",
         "opus": "10e96eb03c9bdd1bf12719db4fcf8d413636e385831dc2b9dcddd954f2cacc1a",
@@ -2467,6 +2467,24 @@
           "changedAfterComparison": false,
           "finalFollowUp": {},
           "finalDiscussion": {}
+        },
+        "compaction.fallback.system": {
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Use respectful Hindi subjunctive imperatives, established अपनी स्मृति, प्रथम पुरुष में, इतिहास, निर्णय, अपनी प्रोफ़ाइल (feminine matching view_profiles.yaml), and सिस्टम निर्देश, introduce {{language}} after इस भाषा में लिखें: so direct-case masculine language names such as पुराना नॉर्स do not suffer oblique-case mismatch before में, use उनमें मौजूद for past messages, actions, and results, keep खुली प्रतिबद्धताएँ, and separate सफल रहीं, विफल रहीं, and क्या करना अभी बाकी है.",
+          "reviewerReason": null,
+          "finalValueHash": "d5286a335bbb0a6575b850b0962854f3ddfad98d6f8e1188abf9b5afe1a09142"
+        },
+        "compaction.fallback.actions": {
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Report past actions and results in neutral present-tense Hindi with explicit feminine/masculine agreement (ये पिछली कार्रवाइयाँ और पिछले परिणाम बताता है।) before {{actions}}.",
+          "reviewerReason": null,
+          "finalValueHash": "c9acc72d1b534091e4867cd211b8fa8786913145cb661e862aa3225ddf9f362f"
         }
       }
     },
@@ -11268,6 +11286,33 @@
         ]
       },
       "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
+    },
+    {
+      "task": "compaction-fallback-text",
+      "date": "2026-12-29",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Use respectful Hindi subjunctive imperatives, established अपनी स्मृति, प्रथम पुरुष में, इतिहास, निर्णय, अपनी प्रोफ़ाइल (feminine matching view_profiles.yaml), and सिस्टम निर्देश, introduce {{language}} after इस भाषा में लिखें: so direct-case masculine language names such as पुराना नॉर्स do not suffer oblique-case mismatch before में, use उनमें मौजूद for past messages, actions, and results, keep खुली प्रतिबद्धताएँ, and separate सफल रहीं, विफल रहीं, and क्या करना अभी बाकी है. Report past actions and results in neutral present-tense Hindi with explicit feminine/masculine agreement (ये पिछली कार्रवाइयाँ और पिछले परिणाम बताता है।) before {{actions}}.",
+      "reviewerReason": null,
+      "sourceCommit": "e3622b787d38dcfc5e0fcd6760984251186a02d9",
+      "previousCatalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+      "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
+      "previousFinalTemplateHashes": {
+        "compaction": "78be2c549ef61575b0b57cea6a49ce6213c492a4c85fbe3b254b8f8449baa5cd"
+      },
+      "finalTemplateHashes": {
+        "compaction": "f9d14ae4133e0dc63c237b498e11c2434724b8a1a25a1b92e24a94f3c63ed053"
+      },
+      "units": [
+        "compaction.fallback.actions",
+        "compaction.fallback.system"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": []
     }
   ],
   "followUpReviews": [

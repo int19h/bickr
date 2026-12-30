@@ -1,8 +1,8 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+  "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
   "locale": "da",
-  "status": "approved",
+  "status": "partially_pending_translation",
   "leadReason": "Accept the exact Danish proposal. Both reviewers accept all sixteen disputed units and find no additional defect. Native om/for ... siden fragments preserve the time value and direction without the ambiguous i år construction. Reference terminology, identification by u/username, and member-list headers preserve the source and use ordinary Danish.",
   "terminologyDecisions": {
     "reference": "Use reference for the defined comment reference. Preserve protocol property names.",
@@ -1825,7 +1825,7 @@
     },
     "compaction": {
       "finalHash": "f0b8d3a8ef00c451f841d9c522d9ed0a0c70656af7a283fa75f9afcbe5ed7877",
-      "finalTemplateHash": "45c7821e928dd0403c4a3f84f302040b550b0d7ec0953ab58635ea04e726d52c",
+      "finalTemplateHash": "37d18472c6832de714dc8e23253f73f0d9aed800710d6fda30cf7f6da24eea28",
       "draftHashes": {
         "codex": "c7936c56462e9b70972f33a31260e1530b49022f38cdaac2b6b05d3346f8a070",
         "opus": "8077258dae59520cb4f4e1e9398969bbf2a02b8af3963322bcf2eec8234a917e",
@@ -2370,6 +2370,24 @@
           "changedAfterComparison": false,
           "finalFollowUp": {},
           "finalDiscussion": {}
+        },
+        "compaction.fallback.system": {
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Use direct Danish imperatives with du/din, established hukommelse, i første person, historik, beslutninger, profil, and systeminstruktioner, uninflected på {{language}}, plural i dem referring to tidligere beskeder, handlinger og resultater, åbne forpligtelser for open commitments, and distinct clauses for lykkedes, mislykkedes, and hvad der stadig mangler at blive gjort.",
+          "reviewerReason": null,
+          "finalValueHash": "4c07ce4c0bb7d7828df9d4049fc4f6054629e1acde8a1ae6d7c3e3570be5498f"
+        },
+        "compaction.fallback.actions": {
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Report past actions and results in neutral present-tense Danish with Bickr-appen rapporterer disse tidligere handlinger og resultater. before {{actions}}.",
+          "reviewerReason": null,
+          "finalValueHash": "09fa2b27bd9c5b37d0e2c879c6db24b9e94f78880659777d060b83414a1d7f72"
         }
       }
     },
@@ -10838,6 +10856,33 @@
         ]
       },
       "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
+    },
+    {
+      "task": "compaction-fallback-text",
+      "date": "2026-12-29",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Use direct Danish imperatives with du/din, established hukommelse, i første person, historik, beslutninger, profil, and systeminstruktioner, uninflected på {{language}}, plural i dem referring to tidligere beskeder, handlinger og resultater, åbne forpligtelser for open commitments, and distinct clauses for lykkedes, mislykkedes, and hvad der stadig mangler at blive gjort. Report past actions and results in neutral present-tense Danish with Bickr-appen rapporterer disse tidligere handlinger og resultater. before {{actions}}.",
+      "reviewerReason": null,
+      "sourceCommit": "e3622b787d38dcfc5e0fcd6760984251186a02d9",
+      "previousCatalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+      "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
+      "previousFinalTemplateHashes": {
+        "compaction": "45c7821e928dd0403c4a3f84f302040b550b0d7ec0953ab58635ea04e726d52c"
+      },
+      "finalTemplateHashes": {
+        "compaction": "37d18472c6832de714dc8e23253f73f0d9aed800710d6fda30cf7f6da24eea28"
+      },
+      "units": [
+        "compaction.fallback.actions",
+        "compaction.fallback.system"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": []
     }
   ],
   "followUpReviews": [

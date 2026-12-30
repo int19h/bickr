@@ -1,8 +1,8 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+  "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
   "locale": "tr",
-  "status": "approved",
+  "status": "partially_pending_translation",
   "leadReason": "Accept the Turkish catalog after both reviewers accept the exact three terminology follow-ups. Relative time uses count plus a singular unit and sonra or önce. Parenthesized member headings preserve singular and plural labels. Tool arguments consistently use argüman, with suffixes on native head nouns. All conditions, roles, limits, and protected identifiers remain intact.",
   "terminologyDecisions": {
     "time": "count + singular unit + sonra/önce",
@@ -1897,7 +1897,7 @@
     },
     "compaction": {
       "finalHash": "a34e50e235a68e6e6edb871d2444e045e68254810ddb10335be1212d3f073c46",
-      "finalTemplateHash": "6efb6c2ad02751a489a6616a87b5cb5d696ede6bf66bd65c60c44510c7cdd170",
+      "finalTemplateHash": "6f65e355dca26390d31c7617817d79e373b5678a9cedc528be61192a51be5a21",
       "draftHashes": {
         "codex": "f40b2921837e6edd4ca445795f330825250f3b4a74bacb5d12bb11e5c5024795",
         "opus": "aec1ca627c3b120de2eab2a6a5a91c44fb42d9e40a2d14dad6935ccfae4095e2",
@@ -2502,6 +2502,24 @@
           "changedAfterComparison": false,
           "finalFollowUp": {},
           "finalDiscussion": {}
+        },
+        "compaction.fallback.system": {
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Use polite plural Turkish imperatives, established belleğinizi, birinci tekil şahısla, geçmiş, kararları, profilinizi, and sistem talimatlarını, introduce {{language}} after şu dilde yazın: to avoid vowel-harmony suffixes on the placeholder and avoid pleonastic Türkçe dilinde or doubled dili dilinde on Eski Nors dili / Amerikan İşaret Dili, use plural Bunların içindeki for messages, actions, and results, keep açık taahhütleri, and separate başarılı olduğunu, başarısız olduğunu, and nelerin henüz yapılmamış kaldığını.",
+          "reviewerReason": null,
+          "finalValueHash": "a3109170c86d1c0f9e42b216346bf66deb11ce818da4679ba473cd55138ab741"
+        },
+        "compaction.fallback.actions": {
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Report past actions and results in neutral present-tense Turkish with Bickr uygulaması bu geçmiş eylemleri ve sonuçları bildirir. before {{actions}}.",
+          "reviewerReason": null,
+          "finalValueHash": "278733937755f11f9dbf3dd6aeca362f58a4aa7f0d67e023c2710f5ccfd1a0d9"
         }
       }
     },
@@ -10975,6 +10993,33 @@
         ]
       },
       "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
+    },
+    {
+      "task": "compaction-fallback-text",
+      "date": "2026-12-29",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Use polite plural Turkish imperatives, established belleğinizi, birinci tekil şahısla, geçmiş, kararları, profilinizi, and sistem talimatlarını, introduce {{language}} after şu dilde yazın: to avoid vowel-harmony suffixes on the placeholder and avoid pleonastic Türkçe dilinde or doubled dili dilinde on Eski Nors dili / Amerikan İşaret Dili, use plural Bunların içindeki for messages, actions, and results, keep açık taahhütleri, and separate başarılı olduğunu, başarısız olduğunu, and nelerin henüz yapılmamış kaldığını. Report past actions and results in neutral present-tense Turkish with Bickr uygulaması bu geçmiş eylemleri ve sonuçları bildirir. before {{actions}}.",
+      "reviewerReason": null,
+      "sourceCommit": "e3622b787d38dcfc5e0fcd6760984251186a02d9",
+      "previousCatalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+      "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
+      "previousFinalTemplateHashes": {
+        "compaction": "6efb6c2ad02751a489a6616a87b5cb5d696ede6bf66bd65c60c44510c7cdd170"
+      },
+      "finalTemplateHashes": {
+        "compaction": "6f65e355dca26390d31c7617817d79e373b5678a9cedc528be61192a51be5a21"
+      },
+      "units": [
+        "compaction.fallback.actions",
+        "compaction.fallback.system"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": []
     }
   ],
   "followUpReviews": [

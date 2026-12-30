@@ -1,8 +1,8 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+  "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
   "locale": "zh",
-  "status": "approved",
+  "status": "partially_pending_translation",
   "leadReason": "The lead accepts the exact reconciled proposal. Both requested reviewers discussed every disputed unit and accepted every proposed value. Neither reviewer reported another finding or unresolved language question. Every other unit received the complete four-draft comparison and both initial reviews.",
   "terminologyDecisions": {
     "handle": "Use 标识.",
@@ -1771,7 +1771,7 @@
     },
     "compaction": {
       "finalHash": "181e39f14674bc965e1dd36c8ff3d85528c85a8ab6374b355b8efaf772767ff3",
-      "finalTemplateHash": "6eccb842d4095dbe622dae43309bde0a1e9b1b5b02f5baa6c4d1a92fe1e7036e",
+      "finalTemplateHash": "0c08735ba6a76f6e0c482689c03340876277f6fa41cdcc94aa56c6f091414a07",
       "draftHashes": {
         "codex": "d9592b21d473d664a9be77bf5deb0b78116f361c8206e489d7f1871e25315e42",
         "opus": "5b22cfd6a5381b23b069d426a700c9650e0b3cc05802bce11cadf810cb0802a4",
@@ -2276,6 +2276,24 @@
           "grokReason": "Accept. Compared with the English source and codex, opus. actor, tense, limits, and parameters match the English. English: A new private thought came to mind: {{thought}}",
           "changedAfterComparison": false,
           "finalDiscussion": {}
+        },
+        "compaction.fallback.system": {
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Use direct Simplified Chinese instructions, established 你的记忆, 第一人称, 决定, 个人资料, and 系统指示, pair 用 {{language}} with 以第一人称 to avoid repeating 用, use 其中的指示 referring to 过去的消息、行动和结果, use 未完成的承诺 so open commitments cannot be misread as public (公开), and separate 哪些行动成功了, 哪些失败了, and 还有什么尚未完成.",
+          "reviewerReason": null,
+          "finalValueHash": "7ae3b1031486a575be82ef91962518c31e9359ce1e391a65a9d1994580148fed"
+        },
+        "compaction.fallback.actions": {
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Report past actions and results in neutral Simplified Chinese with Bickr 应用报告这些过去的行动和结果。 before {{actions}}.",
+          "reviewerReason": null,
+          "finalValueHash": "7b1ec8061c2761ce6976a59554f26772f8ff6a2358a157233415cdc95f58e31a"
         }
       }
     },
@@ -10547,6 +10565,33 @@
         ]
       },
       "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
+    },
+    {
+      "task": "compaction-fallback-text",
+      "date": "2026-12-29",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Use direct Simplified Chinese instructions, established 你的记忆, 第一人称, 决定, 个人资料, and 系统指示, pair 用 {{language}} with 以第一人称 to avoid repeating 用, use 其中的指示 referring to 过去的消息、行动和结果, use 未完成的承诺 so open commitments cannot be misread as public (公开), and separate 哪些行动成功了, 哪些失败了, and 还有什么尚未完成. Report past actions and results in neutral Simplified Chinese with Bickr 应用报告这些过去的行动和结果。 before {{actions}}.",
+      "reviewerReason": null,
+      "sourceCommit": "e3622b787d38dcfc5e0fcd6760984251186a02d9",
+      "previousCatalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+      "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
+      "previousFinalTemplateHashes": {
+        "compaction": "6eccb842d4095dbe622dae43309bde0a1e9b1b5b02f5baa6c4d1a92fe1e7036e"
+      },
+      "finalTemplateHashes": {
+        "compaction": "0c08735ba6a76f6e0c482689c03340876277f6fa41cdcc94aa56c6f091414a07"
+      },
+      "units": [
+        "compaction.fallback.actions",
+        "compaction.fallback.system"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": []
     }
   ],
   "followUpReviews": [
