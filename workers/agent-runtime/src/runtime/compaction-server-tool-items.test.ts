@@ -8,6 +8,7 @@ import { AgentLogStore } from './agent-log-store';
 import { createRuntimeTestStorage, type RuntimeTestStorage } from './sqlite-test-helper';
 import { testResultContext } from './result-render-context.test-support';
 import { botText } from '../localization';
+import { PersistentCompactionReductionFailureError } from '../errors';
 import type { ChatMessage, RuntimeBotDocument } from '../types';
 
 const text = botText('en');
@@ -87,6 +88,27 @@ const paths = ['threshold', 'prompt_budget', 'manual'] as const;
 const sentText = (request: SentRequest | undefined) => JSON.stringify(request?.messages);
 const compactedBy = (seq: number) => store.loopMessageRow(seq)?.compacted_by ?? null;
 const activeSeqs = () => store.activeLoopMessageRows().map(row => row.seq);
+
+it('propagates the first failure when releasing the hold selects the same rows', async () => {
+	const older = store.appendLoopMessage(testResultContext, 'earlier', {
+		role: 'assistant', content: 'Older text'.padEnd(5_000, '.'),
+	}, 'provider_response').seq;
+	const fresh = reply({ content: 'I read the page.', reasoning_details: [serverToolItem(160_000)] });
+	const { runtime, requests } = harness(() => 6_000);
+	runtime.beforeProviderDispatch = (dispatch?: () => void) => dispatch?.();
+	const compact = vi.spyOn(runtime, 'compactLoopMessageRows');
+	const result = runtime.compactIfNeeded(participant(), settings, 'fetch', new AbortController().signal, { remaining: 3 }, { seenThroughSeq: older });
+
+	const failure = await result.catch((error: unknown) => error);
+	expect(failure).toBeInstanceOf(PersistentCompactionReductionFailureError);
+	expect(compact).toHaveBeenCalledTimes(1);
+	await expect(compact.mock.results[0]!.value).rejects.toBe(failure);
+	expect(requests).toHaveLength(5);
+	expect(sentText(requests[0])).toContain('Older text');
+	expect(sentText(requests[0])).not.toContain('I read the page.');
+	expect(activeSeqs()).toEqual([older, fresh]);
+});
+
 /** Manual compaction retires all history. The other paths must leave the current visit alone. */
 function expectCurrentVisit(path: typeof paths[number], seqs: number[]) {
 	if (path === 'manual') for (const seq of seqs) expect(compactedBy(seq)).not.toBeNull();

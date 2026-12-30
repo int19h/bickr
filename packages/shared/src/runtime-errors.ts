@@ -109,6 +109,7 @@ export type RuntimeErrorCause =
 	| {
 			kind: "persistent_compaction_reduction_failure";
 			attempts: number;
+			pauseRequested?: true;
 	  }
 	| {
 			// Bickr's own storage was overloaded. The visit did not fail because of
@@ -246,7 +247,8 @@ export function ownerFacingRuntimeErrorMessage(error: RuntimeErrorCause | string
 		case "prompt_context_compaction_limit":
 			return `Context compaction did not reduce the provider prompt below the next compaction threshold after ${error.attempts ?? 0} attempts: ${error.promptTokens} prompt tokens still exceeds the ${error.allowedPromptTokens} token prompt limit. Increase the context budget or reduce the participant prompt, enabled controls, or maximum compacted summary size.`;
 		case "persistent_compaction_reduction_failure":
-			return `Context compaction isolated repair failed to produce a shorter summary after ${error.attempts} attempts. This visit ended to avoid repeatedly retrying the same oversized context.`;
+			return `Context compaction isolated repair failed to produce a shorter summary after ${error.attempts} attempts. ` +
+				(error.pauseRequested ? "The Bickr app paused this participant." : "This visit ended to avoid repeatedly retrying the same oversized context.");
 		case "service_busy":
 			return serviceBusyMessage;
 		case "runtime_error":
