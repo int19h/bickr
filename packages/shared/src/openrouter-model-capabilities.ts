@@ -258,6 +258,11 @@ export type CompactionReasoningDecisionProvenance =
 	| { kind: "safety_floor"; floor: CompactionReasoningFloor }
 	| { kind: "learned_floor"; floor: CompactionReasoningFloor }
 	| {
+			kind: "below_minimum_disabled";
+			requestedEffort: CompactionReasoningEffort;
+			minimumEffort: CompactionReasoningEffort;
+	  }
+	| {
 			kind: "supported_effort_normalization";
 			requiredEffort: CompactionReasoningEffort;
 			appliedEffort: CompactionReasoningEffort;
@@ -562,6 +567,14 @@ export function resolveCompactionReasoningSelection(input: {
 			}
 			if (compactionReasoningEffortRank(requiredEffort) >= compactionReasoningEffortRank(minimumObserved)) {
 				return selected(requiredSelection, { kind: "none" });
+			}
+			if (input.request?.kind === "explicit_effort" && input.policy.selection.kind === "reasoning_disabled" &&
+				(input.learnedFloor?.kind ?? "reasoning_disabled") === "reasoning_disabled") {
+				return selected(input.policy.selection, input.policy.runtimeFallback, {
+					kind: "below_minimum_disabled",
+					requestedEffort: input.request.effort,
+					minimumEffort: minimumObserved,
+				});
 			}
 			return selected(
 				{ kind: "explicit_effort", effort: minimumObserved },
@@ -1460,6 +1473,8 @@ function isCompactionReasoningDecisionProvenance(value: unknown): value is Compa
 		case "model_default": return isCompactionReasoningModelDefault(value.modelDefault);
 		case "safety_floor":
 		case "learned_floor": return isCompactionReasoningFloor(value.floor);
+		case "below_minimum_disabled":
+			return isCompactionReasoningEffort(value.requestedEffort) && isCompactionReasoningEffort(value.minimumEffort);
 		case "supported_effort_normalization":
 			return isCompactionReasoningEffort(value.requiredEffort) &&
 				isCompactionReasoningEffort(value.appliedEffort);

@@ -84,7 +84,6 @@ export type RuntimeErrorCause =
 			kind: "provider_compaction_output_limit";
 			finishReason: string;
 			nativeFinishReason: string;
-			rawResponse: string;
 	  }
 	| {
 			kind: "provider_empty_response";
@@ -187,6 +186,12 @@ function ownerFacingToolCompatibilityMessage(
 		: "Choose another model."}`;
 }
 
+export function ownerFacingCompactionOutputLimitMessage(finishReason = "", nativeFinishReason = ""): string {
+	const details = [finishReason, nativeFinishReason].filter(Boolean).join("/");
+	return "The model reached its output limit before it finished the summary. Try increasing the participant's context window or choosing another model for the participant. Use Reset loop only as a last resort, because it erases the participant's visit history, summaries and pending owner thoughts. Bickr never deletes history automatically to recover from a failed summary." +
+		(details ? ` Provider finish reasons (${details}).` : "");
+}
+
 export function ownerFacingRuntimeErrorMessage(error: RuntimeErrorCause | string | undefined): string | undefined {
 	if (!error) {
 		return undefined;
@@ -220,10 +225,8 @@ export function ownerFacingRuntimeErrorMessage(error: RuntimeErrorCause | string
 			return `Inference provider returned schema-invalid ${error.outputKind} ${error.requiredToolName ? "tool arguments" : "structured output"}: ${error.repairMessage}`;
 		case "provider_avatar_description_validation":
 			return `Inference provider returned schema-invalid avatar_description structured output: ${error.repairMessage}`;
-		case "provider_compaction_output_limit": {
-			const details = [error.finishReason, error.nativeFinishReason].filter(Boolean).join("/");
-			return `Inference provider exhausted the compaction output budget${details ? ` (${details})` : ""}.`;
-		}
+		case "provider_compaction_output_limit":
+			return ownerFacingCompactionOutputLimitMessage(error.finishReason, error.nativeFinishReason);
 		case "provider_empty_response":
 			return "Inference provider returned an empty response with no content, reasoning, or tool calls.";
 		case "provider_output_limit": {

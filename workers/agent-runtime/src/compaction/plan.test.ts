@@ -352,7 +352,7 @@ describe('CompactionAttemptPlan', () => {
 	it('lands output limit directly in failed terminal state', () => {
 		const plan = CompactionAttemptPlan.start(config).transition({
 			kind: 'output_limit',
-			cause: { kind: 'provider_compaction_output_limit', finishReason: 'length', nativeFinishReason: '', rawResponse: '{}' },
+			cause: { kind: 'provider_compaction_output_limit', finishReason: 'length', nativeFinishReason: '' },
 		});
 
 		expect(plan.state).toMatchObject({

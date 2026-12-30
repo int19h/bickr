@@ -1682,14 +1682,16 @@ describe("Compaction", () => {
 					settings: Record<string, unknown>,
 					runId: string,
 					signal: AbortSignal,
+					enlargement: { remaining: number },
 				) => Promise<void>;
 			}).compactIfNeeded.bind(runtime);
 
-			await compactIfNeeded(bot, { text: englishInstructions }, "run-threshold", new AbortController().signal);
+			const enlargement = { remaining: 3 };
+			await compactIfNeeded(bot, { text: englishInstructions }, "run-threshold", new AbortController().signal, enlargement);
 			expect(compactLoopMessageRows).not.toHaveBeenCalled();
 
 			promptTokens = expectedLimits.nextCompactionTokens + 1;
-			await compactIfNeeded(bot, { text: englishInstructions }, "run-threshold", new AbortController().signal);
+			await compactIfNeeded(bot, { text: englishInstructions }, "run-threshold", new AbortController().signal, enlargement);
 			expect(compactLoopMessageRows).toHaveBeenCalledWith(
 				expect.objectContaining({ text: expect.anything(), time: expect.anything(), handles: expect.anything() }),
 				expect.anything(),
@@ -1705,6 +1707,7 @@ describe("Compaction", () => {
 				}),
 				undefined,
 				{ startedRequests: 0, invalidatedRequests: 0 },
+				enlargement,
 			);
 		});
 

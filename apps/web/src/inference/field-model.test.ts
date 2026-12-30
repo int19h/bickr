@@ -8,6 +8,7 @@ import type {
 	RedactedInferenceFieldDto,
 	RedactedInferenceFieldDtoMap,
 } from "@bickr/shared/inference-configuration-owner";
+import { compactionReasoningCapabilitiesForModel, compactionReasoningPolicyForModel, resolveCompactionReasoningSelection } from "@bickr/shared/openrouter-model-capabilities";
 import {
 	applyCheckboxDomState,
 	booleanCheckboxDomState,
@@ -361,6 +362,28 @@ describe("provenance and effective text", () => {
 				},
 			}),
 		).toBe("refused by provider policy");
+	});
+
+	it("explains why inherited Minimal uses the automatic off policy", () => {
+		const model = "tencent/hy4.1-flash";
+		const request = { kind: "explicit_effort", effort: "minimal" } as const;
+		const resolution = resolveCompactionReasoningSelection({
+			policy: compactionReasoningPolicyForModel(model, true),
+			capabilities: compactionReasoningCapabilitiesForModel(model, true),
+			request,
+		});
+		const inherited = {
+			request: { value: request },
+			effective: resolution,
+			provenance: { configured: { accountDefault: { configurationId: "cfg_root", depth: 2 } } },
+			adjustment: { kind: "compaction_policy", resolution },
+		} as const;
+		const explanation = "Configured minimal from Account default. The lowest known reasoning effort for this model is high. Your setting is lower, so Bickr uses its automatic setting and turns reasoning off for summaries.";
+		expect(inferenceFieldPresentation("compactionReasoning", { override: { kind: "inherit" }, ...inherited, inherited }, path)).toEqual({
+			status: explanation,
+			inheritOption: `Inherit — ${explanation}`,
+			inheritAnnouncement: `Compaction reasoning inherits: ${explanation}`,
+		});
 	});
 
 	it("uses one typed presentation for unset model-default compaction status, inherit option, and announcement", () => {

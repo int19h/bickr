@@ -41,12 +41,13 @@ function hidden(store: RuntimeMessageStore, log: AgentLogStore, eventSeq: number
 	}, 'provider_response', 'interrupted', { streamSeq: eventSeq });
 }
 
-function makeRuntime(storage: RuntimeTestStorage, callProviderForCompaction: unknown) {
+function makeRuntime(storage: RuntimeTestStorage, callProviderForCompaction?: unknown) {
 	return Object.assign(Object.create(BotRuntime.prototype), {
-		state: { storage }, liveness: { progress: vi.fn(), stream: vi.fn() },
+		state: { storage }, env: {}, liveness: { progress: vi.fn(), stream: vi.fn() },
 		renewProgressLease: vi.fn(), broadcast: vi.fn(), broadcastControl: vi.fn(),
+		beforeProviderDispatch: (dispatch?: () => void) => dispatch?.(),
 		textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 1 }),
-		callProviderForCompaction,
+		...(callProviderForCompaction ? { callProviderForCompaction } : {}),
 	});
 }
 
@@ -107,26 +108,26 @@ describe('visible compaction groups', () => {
 		} finally { storage.database.close(); }
 	});
 
-	it('propagates an output limit without retrying a trailing removed turn', async () => {
-		for (const trailing of [false, true]) {
-			const storage = createRuntimeTestStorage();
-			storage.database.exec(runtimeSchema);
-			try {
-				const store = new RuntimeMessageStore(storage);
-				visibleRows(store, 1);
-				if (trailing) hidden(store, new AgentLogStore(storage), 1);
-				const requests: ChatMessage[][] = [];
-				const runtime = makeRuntime(storage, async (_settings: unknown, messages: ChatMessage[]) => {
-					requests.push(messages);
-					if (requests.length <= 2) throw new ProviderCompactionOutputLimitError('{}', 'length', 'max_output_tokens');
-					return { content: 'Unsupported summary.', compactionReasoning: { selection: { kind: 'none' } } };
-				});
-				await expect(runtime.compactLoopMessageRows(testResultContext, bot(), settings, 'run', new AbortController().signal, store.activeLoopMessageRows(), 'auto', {}))
-					.rejects.toBeInstanceOf(ProviderCompactionOutputLimitError);
-				expect(requests).toHaveLength(1);
-				expect(store.activeLoopMessageRows()).toHaveLength(trailing ? 2 : 1);
-			} finally { storage.database.close(); }
-		}
+	it.each([false, true])('keeps the visible input when enlarging after exhaustion (trailing removed turn: %s)', async trailing => {
+		const storage = createRuntimeTestStorage();
+		storage.database.exec(runtimeSchema);
+		try {
+			const store = new RuntimeMessageStore(storage);
+			visibleRows(store, 1);
+			if (trailing) hidden(store, new AgentLogStore(storage), 1);
+			const requests: { messages: ChatMessage[]; max_completion_tokens: number }[] = [];
+			vi.spyOn(globalThis, 'fetch').mockImplementation(async (_url, init) => {
+				requests.push(JSON.parse(String(init?.body)));
+				return Response.json({ choices: [{ native_finish_reason: 'max_output_tokens' }] });
+			});
+			const runtime = makeRuntime(storage);
+			await expect(runtime.compactLoopMessageRows(testResultContext, bot(), settings, 'next', new AbortController().signal, store.activeLoopMessageRows(), 'auto',
+				{ compactionOverBudgetFallback: true }, undefined, undefined, { remaining: 3 }))
+				.rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
+			expect(requests.map(request => request.max_completion_tokens)).toEqual([1_512, contextWindowTokensMin / 2]);
+			expect(requests[1]!.messages).toEqual(requests[0]!.messages);
+			expect(store.activeLoopMessageRows()).toHaveLength(trailing ? 2 : 1);
+		} finally { vi.restoreAllMocks(); storage.database.close(); }
 	});
 
 	it('does not send an empty batch after a large visible batch with a trailing removed turn', async () => {
@@ -161,8 +162,8 @@ describe('visible compaction groups', () => {
 				if (requests.length === 1) throw new ProviderCompactionOutputLimitError('{}', 'length', 'max_output_tokens');
 				return { content: 'Unsupported summary.', compactionReasoning: { selection: { kind: 'none' } } };
 			});
-			await expect(runtime.compactLoopMessageRows(testResultContext, bot(), settings, 'run', new AbortController().signal, store.activeLoopMessageRows(), 'auto', {}))
-				.rejects.toBeInstanceOf(ProviderCompactionOutputLimitError);
+			expect(await runtime.compactLoopMessageRows(testResultContext, bot(), settings, 'run', new AbortController().signal, store.activeLoopMessageRows(), 'auto',
+				{}, undefined, undefined, { remaining: 3 })).toEqual([]);
 			expect(requests).toHaveLength(1);
 			expect(store.activeLoopMessageRows()).toHaveLength(1);
 			expect(store.activeLoopMessageRows()[0]!.origin).toBe('provider_response');

@@ -603,7 +603,6 @@ export function runtimeErrorCause(error: unknown): RuntimeErrorCause | string {
 			kind: error.kind,
 			finishReason: error.finishReason,
 			nativeFinishReason: error.nativeFinishReason,
-			rawResponse: error.rawResponse,
 		};
 	}
 	if (error instanceof ProviderEmptyResponseError) {

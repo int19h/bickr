@@ -3,12 +3,13 @@ import type { ApiErrorPayload, ApiSuccessPayload } from '@bickr/shared/model';
 import { botById, userById } from '@bickr/shared/repository';
 import { fetchProviderResponse, ProviderTransportError } from '@bickr/shared/provider-transport';
 import { internalServiceAuthHeader } from '@bickr/shared/internal-service';
+import { ownerFacingCompactionOutputLimitMessage } from '@bickr/shared/runtime-errors';
 import { BotRuntime, runtimeSchema } from './bot-runtime';
 import { AgentLogStore, agentLogFailure } from './agent-log-store';
 import { RuntimeMessageStore } from './message-store';
 import { createRuntimeTestStorage, type RuntimeTestStorage } from './sqlite-test-helper';
 import { testResultContext } from './result-render-context.test-support';
-import { CompactionSummaryMissingError, PersistentCompactionReductionFailureError, ProviderStructuredOutputValidationError, ProviderCompactionRequestError, ProviderRequestError, ProviderRequestTimeoutError, TickStoppedError, type CompactionReasoningDiagnostic } from '../errors';
+import { CompactionSummaryMissingError, PersistentCompactionReductionFailureError, ProviderStructuredOutputValidationError, ProviderCompactionOutputLimitError, ProviderCompactionRequestError, ProviderRequestError, ProviderRequestTimeoutError, TickStoppedError, type CompactionReasoningDiagnostic } from '../errors';
 import { botText } from '../localization';
 import { providerBodyReadTimeoutMs } from '../constants';
 
@@ -164,6 +165,22 @@ it('preserves a wrapped provider failure as a typed upstream error', async () =>
 	const response = await post(instance);
 	expect(response.status).toBe(502);
 	expect(await response.json()).toMatchObject({ ok: false, details: { compactionFailure: { kind: 'provider_error', status: 503 } } });
+});
+
+it.each([false, true])('returns the summary output-limit guidance with a 422 (wrapped: %s)', async wrapped => {
+	append();
+	const instance = runtime();
+	const limit = new ProviderCompactionOutputLimitError('private unfinished response', 'length', 'MAX_TOKENS');
+	instance.compactLoopMessageBatchesForSession.mockRejectedValue(wrapped ? new ProviderCompactionRequestError(limit, '{}', diagnostic) : limit);
+	const response = await post(instance);
+	const message = ownerFacingCompactionOutputLimitMessage();
+	expect(response.status).toBe(422);
+	const payload = await response.json() as ApiErrorPayload;
+	expect(payload).toMatchObject({
+		message, details: { compactionFailure: { kind: 'validation', issue: 'provider_compaction_output_limit', message } },
+	});
+	expect(JSON.stringify(payload)).not.toContain(limit.rawResponse);
+	expect(logs.session(sessionId()).outcome).toEqual({ kind: 'failed', error: agentLogFailure(limit) });
 });
 
 

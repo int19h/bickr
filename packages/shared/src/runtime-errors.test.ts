@@ -65,4 +65,22 @@ describe('output limit runtime errors', () => {
 	it('reports the discarded reply to the participant', () => {
 		expect(botFacingRuntimeErrorMessage(cause)).toBe('The Bickr app discarded the last reply because it reached the limit of 5000 generated tokens for one reply before it was complete. Shorter reasoning leaves room for the tool call.');
 	});
+
+	it('gives the same summary advice for a direct or wrapped compaction output limit', () => {
+		const cause = { kind: 'provider_compaction_output_limit', finishReason: 'length', nativeFinishReason: 'MAX_TOKENS' } satisfies RuntimeErrorCause;
+		const message = "The model reached its output limit before it finished the summary. Try increasing the participant's context window or choosing another model for the participant. Use Reset loop only as a last resort, because it erases the participant's visit history, summaries and pending owner thoughts. Bickr never deletes history automatically to recover from a failed summary. Provider finish reasons (length/MAX_TOKENS).";
+		expect(isRuntimeErrorCause(cause)).toBe(true);
+		expect(ownerFacingRuntimeErrorMessage(cause)).toBe(message);
+		expect(ownerFacingRuntimeErrorMessage({ kind: 'provider_compaction_request', cause })).toBe(message);
+		expect(botFacingRuntimeErrorMessage(cause)).toBe('Context compaction ran out of output budget (length/MAX_TOKENS).');
+	});
+
+	it('uses the actual cause after a compaction request fails', () => {
+		expect(ownerFacingRuntimeErrorMessage({
+			kind: 'provider_compaction_request',
+			cause: { kind: 'provider_request_timeout', timeoutMs: 60_000 },
+		})).toBe('Inference request did not respond within 60 seconds.');
+		const misleading = 'Inference provider exhausted the compaction output budget (length).';
+		expect(ownerFacingRuntimeErrorMessage({ kind: 'runtime_error', message: misleading })).toBe(misleading);
+	});
 });
