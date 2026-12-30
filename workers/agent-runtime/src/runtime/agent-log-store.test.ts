@@ -517,7 +517,7 @@ describe('agent log storage', () => {
 					? runtime.compactIfNeeded(bot, settings, 'outer', signal)
 					: runtime.compactLoopMessageRowsInBatches(testResultContext, bot, settings, 'outer', signal, messages.activeLoopMessageRows(), cost ? 'auto' : 'manual', {}, cost);
 			if (outputLimited) {
-				await expect(result).rejects.toMatchObject({ kind: 'prompt_context_compaction_limit' });
+				await expect(result).rejects.toMatchObject({ kind: 'prompt_context_compaction_limit', attempts: 3 });
 				expect(callProviderForCompaction).toHaveBeenCalledTimes(3);
 				expect(requested).toEqual(originals.slice(0, 6).map(row => row.seq));
 				expect(messages.activeLoopMessageRows().map(row => row.seq)).toEqual(originals.slice(6).map(row => row.seq));
