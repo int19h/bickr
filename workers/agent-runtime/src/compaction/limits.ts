@@ -1,7 +1,7 @@
 import { reasoningTextForReplay } from '../provider/reasoning-stream';
 import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
 import { effectiveTickSettings } from '@bickr/shared/repository';
-import { defaultCompactionMode, type BotEffectiveTickSettings, type BotInferenceSubmissionMessage } from '@bickr/shared/model';
+import { defaultCompactionMode, type BotEffectiveTickSettings, type BotInferenceSubmissionMessage, type BotInferenceToolCalls } from '@bickr/shared/model';
 import { toolDefinitionsForProviderRound, type ProviderToolDefinition } from '../prompt-and-tools';
 import type { RuntimeBotDocument, ProviderCompactionSummaryLimits } from '../types';
 import {
@@ -33,6 +33,7 @@ export function providerCompactionSummaryLimitsForChat(
 	providerTools?: ProviderToolDefinition[],
 	mode: ProviderCompactionMode = defaultCompactionMode,
 	contextWindowTokensOverride?: number,
+	toolCalls?: BotInferenceToolCalls,
 ): ProviderCompactionSummaryLimits {
 	const tickSettings = effectiveTickSettings(bot.tickSettings);
 	const contextWindowTokens = Math.max(
@@ -63,10 +64,11 @@ export function providerCompactionSummaryLimitsForChat(
 			bot,
 			{ minLength, maxLength },
 			calibration,
-			effectiveProviderTools,
+			providerTools,
 			mode,
+			toolCalls,
 		);
-		const messages = providerCompactionMessages(bot.text, bot, [...requestHistory], { minLength, maxLength }, effectiveProviderTools, mode);
+		const messages = providerCompactionMessages(bot.text, bot, [...requestHistory], { minLength, maxLength }, providerTools, mode, undefined, toolCalls);
 		maxCompletionTokens = providerCompactionMaxCompletionTokensForRequest(
 			contextWindowTokens,
 			messages,
@@ -128,9 +130,10 @@ function providerCompactionRequestOverheadTokens(
 	calibration: TextTokenCalibration,
 	providerTools: ProviderToolDefinition[] = toolDefinitionsForProviderRound(bot.text, limits.maxLength),
 	mode: ProviderCompactionMode = defaultCompactionMode,
+	toolCalls?: BotInferenceToolCalls,
 ): number {
 	const tools = providerCompactionToolsForMode(bot.text, limits, providerTools, mode);
-	const overheadMessages = providerCompactionMessages(bot.text, bot, [], limits, tools, mode);
+	const overheadMessages = providerCompactionMessages(bot.text, bot, [], limits, providerTools, mode, undefined, toolCalls);
 	const responseFormat = providerCompactionResponseFormat(bot.text, limits.maxLength, mode);
 	return (
 		estimateChatMessagesTokens(overheadMessages, calibration) +

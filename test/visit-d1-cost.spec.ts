@@ -44,7 +44,8 @@ describe('D1 cost of one visit', () => {
 		// One read at admission, one per round to pick up settings changes, and
 		// one for each of the two forum writes, where the coordinator checks the actor.
 		const rounds = readingScript(fixture).length;
-		expect(count(calls, 'WITH RECURSIVE chain(bot_id, depth)')).toBe(1 + rounds + 2);
+		// The budget is read once per round and once more for visit-end compaction.
+		expect(count(calls, 'WITH RECURSIVE chain(bot_id, depth)')).toBe(1 + rounds + 3);
 		// Result handles for bots and forums are one statement per round.
 		expect(calls.filter(call => call.sql.startsWith('SELECT bot_id AS id, handle FROM bots_index'))).toEqual([]);
 		// Admission reads the runtime index row once on the idle path: the reap,
@@ -59,7 +60,7 @@ describe('D1 cost of one visit', () => {
 		// a batch, so both are bounded. Baseline on 719f7b5b with this fixture:
 		// 27 start and 108 loop calls, 28 start and 128 loop statements.
 		expect(bindingCalls(calls, 'start')).toBeLessThanOrEqual(18);
-		expect(bindingCalls(calls, 'loop')).toBeLessThanOrEqual(74);
+		expect(bindingCalls(calls, 'loop')).toBeLessThanOrEqual(75);
 		// Delivery has its own budget outside the visit. A one-page event needs
 		// one job read, one audience read and one two-statement batch. The reply
 		// and vote therefore make exactly six calls and eight statements total.
@@ -67,14 +68,14 @@ describe('D1 cost of one visit', () => {
 		expect(deliveryCalls.reduce((total, call) => total + call.statements, 0)).toBe(8);
 		// The combined total includes coordinator cleanup and both deliveries. Every
 		// recorded array counts, including an unclassified call in the delivery phase.
-		expect(bindingCalls(calls, 'start') + bindingCalls(calls, 'loop') + bindingCalls(calls, 'after') + deliveryCalls.length).toBeLessThanOrEqual(100);
-		expect(sqlStatements(calls, 'start') + sqlStatements(calls, 'loop') + sqlStatements(calls, 'after') + deliveryCalls.reduce((total, call) => total + call.statements, 0)).toBeLessThanOrEqual(126);
+		expect(bindingCalls(calls, 'start') + bindingCalls(calls, 'loop') + bindingCalls(calls, 'after') + deliveryCalls.length).toBeLessThanOrEqual(101);
+		expect(sqlStatements(calls, 'start') + sqlStatements(calls, 'loop') + sqlStatements(calls, 'after') + deliveryCalls.reduce((total, call) => total + call.statements, 0)).toBeLessThanOrEqual(127);
 		// The run claim and the usage export batch each end with one read of the
 		// maintenance condition, in the same transaction, so the caller can tell
 		// a held write from a refused one. Each adds one statement and no binding
 		// call.
 		expect(sqlStatements(calls, 'start')).toBeLessThanOrEqual(20);
-		expect(sqlStatements(calls, 'loop')).toBeLessThanOrEqual(95);
+		expect(sqlStatements(calls, 'loop')).toBeLessThanOrEqual(96);
 	});
 
 	it('waits for a slow runtime follow delivery before reporting its cost', async () => {

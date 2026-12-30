@@ -138,10 +138,10 @@ describe("provider SSE parsing", () => {
 			expect(error).toBeInstanceOf(ProviderResponseInterruptedError);
 			response = (error as ProviderResponseInterruptedError).response;
 		}
-		expect(response.reasoning).toBe('Plain\n\nText\n\nSummary');
+		expect(response.reasoning).toBe('Text\n\nSummary');
 		expect(response.reasoningDetails).toEqual([...details, { type: 'future.type', text: 'OPAQUE_LATE' }]);
 		const legacyText = deltas.filter(delta => delta.kind === 'reasoning').map(delta => delta.text ?? '').join('');
-		expect(legacyText).toBe('PlainTextSummary');
+		expect(legacyText).toBe('TextSummary');
 		expect(JSON.stringify(deltas)).not.toContain('OPAQUE');
 		expect(JSON.stringify(deltas)).not.toContain('EXACT_SIGNATURE');
 	});
@@ -156,12 +156,11 @@ describe("provider SSE parsing", () => {
 		];
 		const frame = (delta: unknown) => `data: ${JSON.stringify({ choices: [{ delta }] })}\n\n`;
 		const response = await consumeProviderResponse([
-			frame({ reasoning: 'Plain thought', reasoning_details: details }),
+			frame({ reasoning_content: 'Plain thought', reasoning_details: details }),
 			frame({ reasoning_details: [{ ...details[2], data: 'OPAQUE_MORE' }, { type: 'future.type', id: 'id-only', text: 'OPAQUE_ID' }] }),
 			'data: [DONE]\n\n',
 		], deltas);
 		expect(deltas).toEqual([
-			{ kind: 'reasoning', source: 'plain', text: 'Plain thought' },
 			{ kind: 'reasoning', source: 'detail', text: 'Readable thought', part: { kind: 'readable', type: 'reasoning.text', index: 0, id: 'thought', text: 'Readable thought' } },
 			{ kind: 'reasoning', source: 'detail', text: 'Readable summary', part: { kind: 'readable', type: 'reasoning.summary', index: 1, id: 'summary', text: 'Readable summary' } },
 			{ kind: 'reasoning', source: 'detail', part: { kind: 'opaque', type: 'reasoning.encrypted', index: 2, id: 'encrypted' } },
@@ -171,7 +170,7 @@ describe("provider SSE parsing", () => {
 		]);
 		expect(JSON.stringify(deltas)).not.toContain('OPAQUE');
 		expect(JSON.stringify(deltas)).not.toContain('PRIVATE');
-		expect(response.reasoning).toBe('Plain thought\n\nReadable thought\n\nReadable summary');
+		expect(response.reasoning).toBe('Readable thought\n\nReadable summary');
 		expect(response.reasoningDetails).toEqual([...details, { ...details[2], data: 'OPAQUE_MORE' }, { type: 'future.type', id: 'id-only', text: 'OPAQUE_ID' }]);
 	});
 

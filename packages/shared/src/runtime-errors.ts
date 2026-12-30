@@ -4,6 +4,8 @@ import type {
 	CompactionReasoningRefusal,
 } from "./openrouter-model-capabilities";
 
+export const compactionFailedMessage = "Loop context compaction failed.";
+
 export type ProviderErrorCause = {
 	kind: "provider_error";
 	status: number;

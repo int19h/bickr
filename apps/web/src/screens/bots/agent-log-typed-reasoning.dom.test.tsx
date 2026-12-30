@@ -104,6 +104,13 @@ it.each([true, false])('keeps runtime reasoning labels through settlement and hi
 			const outcome = output.request.attempts.at(-1)!.outcome!;
 			if (outcome.kind !== 'success' && outcome.kind !== 'interrupted') throw new Error('Expected a stored response.');
 			const response = JSON.parse(outcome.response!).message;
+			if (scenario === 'mirrored-summary') {
+				const live = output.snapshots.at(-1)!.find(entry => entry.kind === 'live');
+				expect(live?.kind === 'live' ? parseAgentLogPartial(live.partialResponse).reasoning : null).toBe('Looking at the result.');
+				const partial = output.events.reduce((value, event) =>
+					appendAgentLogDelta(value, event.payload as AgentLogStreamPayload), emptyAgentLogPartial());
+				expect(partial.reasoning).toBe('Looking at the result.');
+			}
 			for (const entries of [output.snapshots.at(-1)!, output.settled, output.history]) {
 				act(() => root.render(<AgentLogView entries={entries} page={pageFixture()} participantName="Reader" onDelete={() => {}} onLogs={() => {}} onRequest={() => {}} onSession={() => {}} onPage={() => {}} />));
 				expect(container.querySelector('.agent-log-reasoning-label')?.textContent?.trim()).toBe(scenario === 'summary-only' || scenario === 'mirrored-summary' ? 'Reasoning summary' : 'Reasoning');

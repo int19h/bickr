@@ -9,13 +9,13 @@ import type { RuntimeBotDocument } from '../workers/agent-runtime/src/types';
 import type { ChatMessage } from '../workers/agent-runtime/src/types';
 import { PromptContextBudgetExceededError } from '../workers/agent-runtime/src/errors';
 import { botText } from '../workers/agent-runtime/src/localization';
-import { metaCompactionToolDefinition, providerCompactionSummaryProperty, type ProviderToolDefinition } from '../workers/agent-runtime/src/prompt-and-tools';
+import { providerCompactionSummaryProperty } from '../workers/agent-runtime/src/prompt-and-tools';
 
 type Estimate = { promptTokens: number; source: string; calibrationSampleCount: number; baselinePromptTokens?: number };
 type InspectRuntime = {
 	recordInferenceSubmission(input: unknown): void;
 	recordProviderTokenCalibrationSample(input: unknown): void;
-	estimateProviderPromptTokens(settings: LocalizedProviderSettings, messages: ChatMessage[], tools: ProviderToolDefinition[]): Estimate;
+	estimateProviderPromptTokens(settings: LocalizedProviderSettings, messages: ChatMessage[], tools: []): Estimate;
 	filteredProviderHistoryRowsForSelection(_context: typeof testResultContext, rows: unknown[], settings: Pick<LocalizedProviderSettings, 'model' | 'baseUrl'>, calibration: { tokensPerCharacter: number; sampleCount: number }): { estimates: Array<{ contextTokens: number }> };
 	activeProviderHistoryLoopMessageRows(): unknown[];
 	ensureProviderPromptWithinBudget(bot: RuntimeBotDocument, settings: LocalizedProviderSettings, runId: string, signal: AbortSignal, tools: []): Promise<unknown>;
@@ -87,8 +87,6 @@ describe('token estimates in a constructed SQLite Durable Object', () => {
 				'measured', 1, settings.model, settings.model, 60_000, settings.baseUrl, 12_123, 1, 12_124, '{}', createdAt);
 			const same = runtime.estimateProviderPromptTokens(settings, original, []);
 			expect(same).toMatchObject({ source: 'baseline_plus_delta', baselinePromptTokens: 12_123, calibrationSampleCount: 1 });
-			const withSummaryTool = runtime.estimateProviderPromptTokens(settings, original, [metaCompactionToolDefinition(text)]);
-			expect(withSummaryTool).toMatchObject({ source: 'full_estimate', calibrationSampleCount: 1 });
 			const after = runtime.estimateProviderPromptTokens(settings, compacted, []);
 			expect(after).toMatchObject({ source: 'full_estimate', calibrationSampleCount: 1 });
 			expect(after.promptTokens).toBeLessThan(5_000);
