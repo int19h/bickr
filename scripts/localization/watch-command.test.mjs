@@ -74,7 +74,11 @@ writeSync(1, 'READY:' + process.pid + ':' + hasDivider + ':' + text + '\\n');
 			await expect.poll(() => ready(editedText, true), { timeout: 30000 }).toBe(true);
 		}
 		if (signal) wrapper.kill(signal);
-		else replaceSource(root, source, original.replace('{{username}}', '{{invalidUsername}}'));
+		else {
+			// Node 24.21's recursive Linux watcher can miss a second replacement of the same file.
+			const invalidSource = join(root, 'packages/shared/src/localization/fr/factory.yaml');
+			replaceSource(root, invalidSource, readFileSync(invalidSource, 'utf8').replace('{{username}}', '{{invalidUsername}}'));
+		}
 		const exit = await Promise.race([closed, delay(15000, 'timeout', { ref: false })]);
 		expect(exit, stderr).toBe(code);
 		if (!signal) expect(stderr).toContain('Unknown instruction template parameter');
