@@ -101,7 +101,7 @@ describe("inference configuration runtime routes", () => {
 		const remove = () => routePayload(`/inference-configurations/${destination.id}`, { method: "DELETE", body: { expectedRevision: 1 } });
 		const blocked = await remove();
 		expect(blocked.status).toBe(409);
-		expect(JSON.stringify(blocked.body)).toContain("This configuration is a fallback for 1 settings.");
+		expect(JSON.stringify(blocked.body)).toContain("This configuration is a fallback for 1 setting. Change that setting before deleting it. Used by:");
 		expect(JSON.stringify(blocked.body)).toContain("Account default");
 		expect((await routePayload(`/inference-configurations/${root}`, {
 			method: "PATCH", body: { expectedRevision: 2, overrides: { compactionFallback: { kind: "inherit" } } },

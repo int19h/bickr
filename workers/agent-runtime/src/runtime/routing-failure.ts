@@ -5,7 +5,7 @@ function providerSet(providers: string[]): string[] {
 }
 
 export function routingConfigurationFailure(cause: RuntimeErrorCause | string): RoutingConfigurationFailure | undefined {
-	if (typeof cause === 'string' || (cause.kind === 'provider_compaction_request' && cause.fallback === 'failed')) return;
+	if (typeof cause === 'string') return;
 	if (cause.kind === 'provider_loop_request' || cause.kind === 'provider_compaction_request') {
 		return routingConfigurationFailure(cause.cause);
 	}

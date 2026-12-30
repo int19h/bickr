@@ -1448,7 +1448,7 @@ function loopMessageContributesToCompactionProviderInput(row: LoopMessageRow): b
 export function runFailurePause(
 	error: unknown,
 ): { reason: 'persistent_non_reducing_compaction'; attempts: number } | { reason: 'output_limit'; maxCompletionTokens: number } | null {
-	if (error instanceof CompactionFallbackFailure) return error.disposition === 'failed' ? null : runFailurePause(error.originalError);
+	if (error instanceof CompactionFallbackFailure) return runFailurePause(error.originalError);
 	if (error instanceof PersistentCompactionReductionFailureError) return { reason: 'persistent_non_reducing_compaction', attempts: error.attempts };
 	if (error instanceof ProviderOutputLimitError) return { reason: 'output_limit', maxCompletionTokens: error.maxCompletionTokens };
 	return null;
@@ -2046,7 +2046,10 @@ type CompactionFallbackTarget = {
 	contextWindowTokens: number;
 	maxOutputTokens: number;
 };
-type CompactionFallbackResolution = { kind: 'off' | 'unavailable' } | { kind: 'ready'; target: CompactionFallbackTarget };
+type CompactionFallbackResolution =
+	| { kind: 'off' }
+	| { kind: 'unavailable'; afterSwitch?: 'failed' | 'unavailable' }
+	| { kind: 'ready'; target: CompactionFallbackTarget };
 type CompactionEnlargementAllowance = {
 	remaining: number;
 	fallback?: Promise<CompactionFallbackResolution>;
@@ -8296,7 +8299,7 @@ export class BotRuntime {
 			try {
 				retired = await this.compactLoopMessageRows(context, budgetBot, settings, runId, signal, rowsToCompact, 'auto', metrics, undefined, operation, enlargement);
 			} catch (error) {
-				const original = error instanceof CompactionFallbackFailure && error.disposition !== 'failed' ? error.originalError : error;
+				const original = error instanceof CompactionFallbackFailure ? error.originalError : error;
 				if (!compactionSelection.preferredOlderInput || !(original instanceof PersistentCompactionReductionFailureError)) throw error;
 				// The ordinary selection can summarize rows the preference held back.
 				failedPreference = { selection: compactionSelection, error };
@@ -8805,7 +8808,7 @@ export class BotRuntime {
 				});
 				return [];
 			}
-			const fallback = providerActive && enlargement && !legacyCost && requestHistory.length
+			let fallback = providerActive && enlargement && !legacyCost && requestHistory.length
 				? await (enlargement.fallback ??= this.resolveCompactionFallback(bot, settings)) : { kind: 'off' as const };
 			const target = fallback.kind === 'ready' ? fallback.target : undefined;
 			const fallbackPlan = target ? await this.prepareCompactionFallback(context, bot, target, groups, active) : undefined;
@@ -8818,7 +8821,7 @@ export class BotRuntime {
 				compactionReasoning ??= this.compactionReasoningForSettings(settings);
 			} catch (error) {
 				if (!(error instanceof CompactionReasoningRefusalError) || !enlargement || legacyCost) throw error;
-				if (!target || !fallbackPlan) throw new CompactionFallbackFailure(error, fallback.kind === 'off' ? 'off' : 'unavailable');
+				if (!target || !fallbackPlan) throw new CompactionFallbackFailure(error, fallback.kind === 'unavailable' ? fallback.afterSwitch ?? 'unavailable' : fallback.kind === 'off' ? 'off' : 'unavailable');
 				normalRefusal = error;
 			}
 			const plannedReasoning = compactionReasoning ?? target!.reasoning;
@@ -8915,11 +8918,13 @@ export class BotRuntime {
 						if (!normalRefusal && room >= providerCompactionRequiredCompletionTokens(baseLimits)) {
 							try { response = await sendNormal(); }
 							catch (error) {
-								if (compactionFailureClass(error) === 'other') throw error;
+								const kind = compactionFailureClass(error);
+								if (kind !== 'provider' && kind !== 'summary') throw error;
 								failure = error;
 							}
 						}
 						if (!response) {
+							const sendsBefore = enlargement.fallbackBudget?.sends ?? 0;
 							const onDispatch = () => {
 								if (!sameCompactionHistory(active, this.activeLoopMessageRows())) throw new CompactionHistoryChangedError();
 								const now = Date.now();
@@ -8931,12 +8936,20 @@ export class BotRuntime {
 									fallbackPlan.tools, 'tool_call', summaryEvent.seq, summaryEvent.createdAt, bot, target.reasoning,
 									target.contextWindowTokens, undefined, fallbackPlan.calibration, { quoted: true, onDispatch });
 							} catch (error) {
-								if (error instanceof CompactionHistoryChangedError) {
+								const capped = error instanceof CompactionFallbackFailure;
+								const providerFailure = compactionFailureClass(error) !== 'other';
+								if (error instanceof CompactionHistoryChangedError ||
+									(providerFailure && !sameCompactionHistory(active, this.activeLoopMessageRows()))) {
 									if (++stalePlans >= maxStaleCompactionPlans) throw historyChanged();
 									continue;
 								}
-								if (compactionFailureClass(error) === 'other') throw error;
-								throw new CompactionFallbackFailure(error, 'failed');
+								if (!capped && !providerFailure) throw error;
+								const sent = (enlargement.fallbackBudget?.sends ?? 0) > sendsBefore;
+								fallback = { kind: 'unavailable', afterSwitch: sent ? 'failed' : 'unavailable' };
+								enlargement.fallback = Promise.resolve(fallback);
+								// An output limit already ended the ordinary request. Continue with shrinking.
+								if (normalRefusal || isProviderCompactionOutputLimitFailure(failure)) throw failure;
+								continue;
 							}
 							providerRows = fallbackPlan.rows;
 							repairs = fallbackPlan.repairs;
@@ -8954,7 +8967,7 @@ export class BotRuntime {
 							? JSON.parse(response.requestBody).max_completion_tokens : compactionLimits.maxCompletionTokens;
 					}
 				} catch (error) {
-					if (!fallbackPlan && isProviderCompactionOutputLimitFailure(error)) {
+					if ((!fallbackPlan || fallback.kind === 'unavailable') && isProviderCompactionOutputLimitFailure(error)) {
 						const reducedRows = reducedCompactionRowsAfterOutputLimit(providerRowEstimates);
 						if (reducedRows.length > 0 && reducedRows.length < providerRows.length) {
 							outputLimitShrinkAttempts += 1;
@@ -8980,8 +8993,10 @@ export class BotRuntime {
 							}
 						}
 					}
-					const terminal = !fallbackPlan && enlargement && !legacyCost && compactionFailureClass(error) === 'summary'
-						? new CompactionFallbackFailure(error, fallback.kind === 'off' ? 'off' : 'unavailable') : error;
+					const failureClass = compactionFailureClass(error);
+					const afterSwitch = fallback.kind === 'unavailable' ? fallback.afterSwitch : undefined;
+					const terminal = enlargement && !legacyCost && (afterSwitch ? failureClass !== 'other' : !fallbackPlan && failureClass === 'summary')
+						? new CompactionFallbackFailure(error, afterSwitch ?? (fallback.kind === 'off' ? 'off' : 'unavailable')) : error;
 					const failedReasoning = failedCompactionReasoningDiagnostic(error);
 					this.replaceEventPayload(summaryEvent, {
 						...compactionEventPayload,

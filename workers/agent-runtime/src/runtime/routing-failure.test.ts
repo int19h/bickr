@@ -35,8 +35,8 @@ describe('tool compatibility routing failures', () => {
 		});
 	});
 
-	it('does not pause a participant over the fallback configuration’s route', () => {
-		expect(routingConfigurationFailure({ ...cause(), fallback: 'failed' })).toBeUndefined();
+	it('preserves the normal model routing failure after a failed fallback', () => {
+		expect(routingConfigurationFailure({ ...cause(), fallback: 'failed' })).toEqual(routingConfigurationFailure(cause()));
 	});
 
 	it('does not attribute a retry-added ignored provider to the owner configuration', () => {

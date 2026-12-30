@@ -71,7 +71,7 @@ type Provider = {
 	reasoningTokens?: number;
 	summaryLength?: number;
 	nativeOnly?: boolean;
-	onRequest?: (request: number) => Response | Promise<Response> | void;
+	onRequest?: (request: number, sent: SentRequest) => Response | Promise<Response> | void;
 };
 
 /** Runs the real compaction request, its checks and its log. The provider stops a reply that needs more than the request allows. */
@@ -81,7 +81,7 @@ function harness({ neededTokens, reasoningTokens = 0, summaryLength = 9_000, nat
 	vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
 		const request: SentRequest = JSON.parse(String(init?.body));
 		requests.push(request);
-		const override = onRequest?.(requests.length);
+		const override = onRequest?.(requests.length, request);
 		if (override) return override;
 		const limited = request.max_completion_tokens < neededTokens;
 		const completion = Math.min(neededTokens, request.max_completion_tokens);
@@ -543,7 +543,7 @@ describe('fallback summary model', () => {
 
 	it('does not learn a new reasoning floor from the fallback provider', async () => {
 		reply('Private memory. ' + 'm'.repeat(20_000));
-		const { run, runtime, requests } = harness({ neededTokens: 1_000, onRequest: () => Response.json({ error: { message: 'Provider failed' } }, { status: 500 }) });
+		const { run, runtime, requests } = harness({ neededTokens: 1_000, onRequest: count => Response.json({ error: { message: 'Provider failed' } }, { status: count <= 2 ? 500 : 400 }) });
 		const targetReasoning = runtime.compactionReasoningForSettings(fallbackSettings);
 		runtime.resolveCompactionFallback = async () => ({ kind: 'ready', target: {
 			settings: fallbackSettings, contextWindowTokens: 32_000, maxOutputTokens: 6_000,
@@ -551,17 +551,20 @@ describe('fallback summary model', () => {
 		} });
 		runtime.unknownModelCompactionReasoningFailure = vi.fn(() => ({ kind: 'reasoning_rejected' }));
 		await expect(run.manual()).rejects.toMatchObject({ disposition: 'failed' });
-		expect(requests.map(request => request.model)).toEqual([model, destination]);
+		expect(requests.map(request => request.model)).toEqual([model, destination, model]);
 		expect(runtime.unknownModelCompactionReasoningFailure).not.toHaveBeenCalled();
 	});
 
-	it('does not pause or retry when the fallback also returns unusable output', async () => {
+	it('uses the terminal normal failure when neither model succeeds', async () => {
 		const seq = reply('Private memory. ' + 'm'.repeat(20_000));
-		const { run, runtime, requests } = harness({ neededTokens: 30_000 });
+		const { run, runtime, requests } = harness({ neededTokens: 45_000 });
 		installFallback(runtime);
 		const error = await run.manual().catch((failure: unknown) => failure);
-		expect(requests.map(request => request.model)).toEqual([model, destination]);
-		expect(runtimeErrorCause(error)).toMatchObject({ kind: 'provider_compaction_request', fallback: 'failed' });
+		expect(requests.map(request => request.model)).toEqual([model, destination, model]);
+		expect(runtimeErrorCause(error)).toMatchObject({
+			kind: 'provider_compaction_request', fallback: 'failed',
+			cause: { kind: 'provider_compaction_request', cause: { kind: 'provider_compaction_output_limit' } },
+		});
 		expect(manualCompactionError(error)).toMatchObject({ status: 422, message: expect.stringContaining('The fallback model could not finish a usable summary.') });
 		expect(runFailurePause(error)).toBeNull();
 		expect(compactedBy(seq)).toBeNull();
@@ -594,6 +597,26 @@ describe('fallback summary model', () => {
 		expect(requests.some(request => request.model === destination)).toBe(false);
 		expect(loggedLimits()).toEqual(requests.map(request => request.max_completion_tokens));
 		expect(lastCompactionEvent().error).toContain('Bickr could not use the summary fallback.');
+	});
+
+	it.each(['billing', 'truncated', 'cap', 'deadline'] as const)('shrinks on the normal route after a %s fallback', async kind => {
+		const seqs = [1, 2, 3, 4].map(turn => reply(`Turn ${turn}. ${'x'.repeat(12_000)}`));
+		const { requests, runtime, signal } = harness({
+			neededTokens: 9_000, summaryLength: 2_000,
+			onRequest: (_count, sent) => sent.model === destination && kind === 'billing'
+				? Response.json({ error: { message: 'No credit' } }, { status: 402 }) : undefined,
+		});
+		installFallback(runtime);
+		const allowance = { remaining: 3, fallbackBudget: kind === 'cap' ? { firstAt: Date.now(), sends: 3 }
+			: kind === 'deadline' ? { firstAt: Date.now() - 180_001, sends: 1 } : undefined };
+		await runtime.compactLoopMessageRows(testResultContext, participant(), settings, 'next', signal, store.activeLoopMessageRows(), 'auto',
+			{ compactionOverBudgetFallback: true }, undefined, undefined, allowance);
+		const normalTurns = requests.filter(request => request.model === model)
+			.map(request => request.messages.filter(message => message.content?.startsWith('Turn ')).length);
+		expect(normalTurns).toEqual([4, 2, 1, 1]);
+		expect(requests.filter(request => request.model === destination)).toHaveLength(kind === 'billing' || kind === 'truncated' ? 1 : 0);
+		expect(seqs.map(seq => compactedBy(seq) !== null)).toEqual([true, false, false, false]);
+		expect(loggedLimits()).toEqual(requests.map(request => request.max_completion_tokens));
 	});
 
 	it('bounds starts at three sends and 180 seconds from the first send', () => {

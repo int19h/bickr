@@ -1374,7 +1374,10 @@ export async function inferenceConfigurationDeleteImpact(
 		if (referrers.length) {
 			const { displayNames } = await loadBoundedInferenceAncestors(db, ownerUserId, referrers.map(node => node.id), inferenceConfigurationOwnerQuota);
 			const names = referrers.map(node => displayNames.get(node.id)).join(", ");
-			throw new RepositoryError("conflict", `This configuration is a fallback for ${referrers.length} settings. Change those settings before deleting it. ${names}`, 409);
+			const guidance = referrers.length === 1
+				? "1 setting. Change that setting before deleting it."
+				: `${referrers.length} settings. Change those settings before deleting it.`;
+			throw new RepositoryError("conflict", `This configuration is a fallback for ${guidance} Used by: ${names}.`, 409);
 		}
 	}
 	const dependents = inferenceConfigurationDependents(snapshot, selected.id);

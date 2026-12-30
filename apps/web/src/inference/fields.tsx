@@ -158,7 +158,7 @@ function FallbackInferenceField({ draft, dto, onChange, path }: InferenceFieldPr
 	const status = effective?.kind === "configuration"
 		? `From ${source} · ${configuration?.displayName ?? choices.find(choice => choice.id === configurationId)?.displayName ?? "Configuration"} · ${model ?? "Model unavailable"} · Window ${limits?.contextWindowTokens ?? effective.contextWindowTokens ?? "—"} · Output ${limits?.maxOutputTokens ?? effective.maxOutputTokens ?? "—"}`
 		: `From ${source} · Off`;
-	return <FieldShell adjustment={null} labelRow={<label htmlFor={id}>Fallback for summaries</label>}
+	return <FieldShell adjustment={null} labelRow={<div className="inference-field-head"><label htmlFor={id}>Fallback for summaries</label></div>}
 		status={status} statusId={`${id}-status`} help={compactionFallbackDisclosure}
 		warning={loadError || (missingWindow ? "Bickr cannot verify this model’s context limit. Enter a window size."
 			: configuration && !limits ? "Check the summary window and output limits." : undefined)}>
@@ -172,7 +172,7 @@ function FallbackInferenceField({ draft, dto, onChange, path }: InferenceFieldPr
 			<option value="configuration">Use a configuration</option>
 		</select>
 		{ownerSelection?.kind === "configuration" && <>
-			<label htmlFor={`${id}-configuration`}>Configuration</label>
+			<div className="inference-field-head"><label htmlFor={`${id}-configuration`}>Configuration</label></div>
 			<select className="input" id={`${id}-configuration`} value={configurationId} onChange={event => change({ ...ownerSelection, configurationId: event.target.value })}>
 				<option value="">Choose a configuration</option>
 				{choices.map(choice => <option key={choice.id} value={choice.id}>{choice.displayName}</option>)}

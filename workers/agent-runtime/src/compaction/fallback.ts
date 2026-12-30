@@ -7,14 +7,14 @@ import {
 import type { BotText } from '../localization';
 import type { ChatMessage } from '../types';
 
-export function compactionFailureClass(error: unknown): 'summary' | 'provider' | 'other' {
+export function compactionFailureClass(error: unknown): 'summary' | 'provider' | 'access' | 'endpoint' | 'other' {
 	const cause = error instanceof ProviderCompactionRequestError ? error.originalError : error;
 	if (cause instanceof ProviderRequestError) {
 		return [cause.status, cause.transportStatus, cause.providerError?.status].some(status => status === 401 || status === 402 || status === 403)
-			? 'other' : 'provider';
+			? 'access' : 'provider';
 	}
-	if (cause instanceof ProviderRequestTimeoutError || cause instanceof ProviderResponseBodyTimeoutError ||
-		(cause instanceof ProviderTransportError && (cause.kind === 'connection' || cause.kind === 'redirect'))) return 'provider';
+	if (cause instanceof ProviderTransportError) return cause.kind === 'connection' || cause.kind === 'redirect' ? 'provider' : 'endpoint';
+	if (cause instanceof ProviderRequestTimeoutError || cause instanceof ProviderResponseBodyTimeoutError) return 'provider';
 	return cause instanceof CompactionReasoningRefusalError || cause instanceof ProviderCompactionOutputLimitError ||
 		cause instanceof ProviderEmptyResponseError || cause instanceof ProviderStructuredOutputValidationError ||
 		cause instanceof ResponseBodySizeLimitError || cause instanceof PersistentCompactionReductionFailureError ? 'summary' : 'other';

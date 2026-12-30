@@ -797,7 +797,7 @@
       "sinks": [
         {
           "file": "workers/agent-runtime/src/runtime/bot-runtime.ts",
-          "line": 8716,
+          "line": 8719,
           "kind": "direct"
         }
       ],
