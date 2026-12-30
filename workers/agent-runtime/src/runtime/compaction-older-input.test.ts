@@ -57,7 +57,7 @@ function retired(seq: number) {
 	return store.loopMessageRow(seq)?.compacted_by != null;
 }
 
-function harness(summaryLength = 400, contextWindowTokens = contextWindowTokensMin) {
+function harness(summaryLength: number | ((send: number) => number) = 400, contextWindowTokens = contextWindowTokensMin) {
 	const participant = { ...bot, tickSettings: { ...defaultTickSettings, contextWindowTokens } };
 	const allowedPromptTokens = contextWindowTokens - defaultTickSettings.maxGeneratedTokensPerRequest;
 	const tools = providerFunctionToolsForBot(participant, settings);
@@ -73,7 +73,8 @@ function harness(summaryLength = 400, contextWindowTokens = contextWindowTokensM
 	vi.stubGlobal('fetch', vi.fn(async (_url: unknown, init?: RequestInit) => {
 		const request = JSON.parse(String(init?.body)) as { messages: ChatMessage[] };
 		compactions.push(request.messages);
-		const summary = `Summary ${compactions.length}. `.padEnd(summaryLength, 's');
+		const length = typeof summaryLength === 'number' ? summaryLength : summaryLength(compactions.length);
+		const summary = `Summary ${compactions.length}. `.padEnd(length, 's');
 		return Response.json({ choices: [{ finish_reason: 'stop', message: {
 			content: JSON.stringify({ [providerCompactionSummaryProperty]: summary }),
 		} }] });
@@ -96,8 +97,14 @@ function harness(summaryLength = 400, contextWindowTokens = contextWindowTokensM
 
 const contents = (messages: ChatMessage[]) => messages.map(message => message.content).join('\n');
 
-it('preserves the new Spotlight injection even when the older prefix is under 1,000 tokens', async () => {
-	const { participant, runtime, compactions, charactersToGoOverBudgetBy, loop } = harness(400, 48_000);
+it.each([
+	{ name: 'preserves the new Spotlight injection when a short summary is enough', reductionFailure: false },
+	{ name: 'admits the Spotlight visit when the model cannot shorten the older prefix', reductionFailure: true },
+])('$name', async ({ reductionFailure }) => {
+	const { participant, runtime, compactions, charactersToGoOverBudgetBy, loop } = harness(
+		reductionFailure ? send => send <= 5 ? 4_000 - (send - 1) * 200 : 4_000 : 400,
+		48_000,
+	);
 	const older = oldReply('Previous visit', 3_200);
 	const threadId = 'thr_spotlight';
 	const rootCommentId = 'cmt_spotlight_0';
@@ -123,12 +130,19 @@ it('preserves the new Spotlight injection even when the older prefix is under 1,
 
 	await loop(visit, 'spotlight');
 
-	expect(compactions).toHaveLength(1);
+	expect(compactions).toHaveLength(reductionFailure ? 6 : 1);
 	expect(contents(compactions[0]!)).toContain('Previous visit');
 	expect(contents(compactions[0]!)).not.toContain('New Spotlight');
-	expect(contents(runtime.callProvider.mock.calls[0]![1] as ChatMessage[])).toContain('New Spotlight');
+	expect(runtime.callProvider).toHaveBeenCalledTimes(1);
+	if (reductionFailure) {
+		expect(compactions.slice(0, -1).every(messages => !contents(messages).includes('New Spotlight'))).toBe(true);
+		expect(contents(compactions.at(-1)!)).toContain('Previous visit');
+		expect(contents(compactions.at(-1)!)).toContain('New Spotlight');
+	} else {
+		expect(contents(runtime.callProvider.mock.calls[0]![1] as ChatMessage[])).toContain('New Spotlight');
+	}
 	expect(retired(older)).toBe(true);
-	expect(spotlightRows.some(row => retired(row.seq))).toBe(false);
+	expect(spotlightRows.map(row => retired(row.seq))).toEqual([reductionFailure, reductionFailure]);
 });
 
 it('can summarize inputs from several failed visits during outage recovery', async () => {
@@ -225,15 +239,23 @@ it('releases the hold for the third admission selection even when older history 
 	expect(retired(fresh)).toBe(false);
 });
 
-it('prefers older history for the single visit-end compaction as well', async () => {
-	const { threshold, compactions, charactersToGoOverBudgetBy } = harness();
-	const older = oldReply('A longer old reply', 6_000);
-	const fresh = input('The current visit input', charactersToGoOverBudgetBy(300));
+it.each([
+	{ name: 'preserves fresh input when the visit-end summary is short enough', summaryLength: 1_000, sends: 1 },
+	{ name: 'retries visit-end compaction when the model cannot shorten the older prefix', summaryLength: 6_000, sends: 6 },
+])('$name', async ({ summaryLength, sends }) => {
+	const { threshold, compactions, charactersToGoOverBudgetBy } = harness(summaryLength);
+	const older = oldReply('A longer old reply', 5_000);
+	const fresh = input('The current visit input', charactersToGoOverBudgetBy(2_000));
 
 	await threshold();
 
-	expect(compactions).toHaveLength(1);
+	expect(compactions).toHaveLength(sends);
 	expect(contents(compactions[0]!)).toContain('A longer old reply');
 	expect(contents(compactions[0]!)).not.toContain('The current visit input');
-	expect([retired(older), retired(fresh)]).toEqual([true, false]);
+	if (sends > 1) {
+		expect(compactions.slice(0, -1).every(messages => !contents(messages).includes('The current visit input'))).toBe(true);
+		expect(contents(compactions.at(-1)!)).toContain('A longer old reply');
+		expect(contents(compactions.at(-1)!)).toContain('The current visit input');
+	}
+	expect([retired(older), retired(fresh)]).toEqual([true, sends > 1]);
 });

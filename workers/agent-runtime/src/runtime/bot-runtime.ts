@@ -8223,15 +8223,23 @@ export class BotRuntime {
 			}
 			const startedBefore = operation.startedRequests;
 			compactionAttempts += 1;
-			const retired = await this.compactLoopMessageRows(context, budgetBot, settings, runId, signal, rowsToCompact, 'auto', {
-				compactionMaxCharacters: limits.maxLength,
-				compactionMaxCompletionTokens: limits.maxCompletionTokens,
-				estimatedPromptTokens: estimate.promptTokens,
-				threshold: allowedPromptTokens,
-				...(options.reason === 'threshold' && thresholdContextEstimate ? { estimatedContextTokens: thresholdContextEstimate.totalTokens } : {}),
-				...(options.reason === 'prompt_budget' ? { allowedPromptTokens, overBudgetTokens } : {}),
-				...compactionSelectionMetrics(compactionSelection),
-			}, undefined, operation, enlargement);
+			let retired: LoopMessageRow[];
+			try {
+				retired = await this.compactLoopMessageRows(context, budgetBot, settings, runId, signal, rowsToCompact, 'auto', {
+					compactionMaxCharacters: limits.maxLength,
+					compactionMaxCompletionTokens: limits.maxCompletionTokens,
+					estimatedPromptTokens: estimate.promptTokens,
+					threshold: allowedPromptTokens,
+					...(options.reason === 'threshold' && thresholdContextEstimate ? { estimatedContextTokens: thresholdContextEstimate.totalTokens } : {}),
+					...(options.reason === 'prompt_budget' ? { allowedPromptTokens, overBudgetTokens } : {}),
+					...compactionSelectionMetrics(compactionSelection),
+				}, undefined, operation, enlargement);
+			} catch (error) {
+				if (!compactionSelection.preferredOlderInput || !(error instanceof PersistentCompactionReductionFailureError)) throw error;
+				// The ordinary selection can summarize rows the preference held back.
+				inputBoundary = undefined;
+				continue;
+			}
 			if (retired?.length === 0) {
 				if (operation.startedRequests === startedBefore) compactionAttempts -= 1;
 				// A protected source group can occupy the whole budgeted prefix.
@@ -8361,8 +8369,10 @@ export class BotRuntime {
 			// If the older groups cannot cover the admission deficit, allow all groups immediately.
 			if (olderTokens > (options.requireMinimumSelectedTokens ? 0 : options.excessContextTokens ?? 0)) {
 				const olderRows = new Set(olderGroups.flatMap(group => group.rows));
-				estimates = estimates.filter(({ row }) => olderRows.has(row));
-				preferredOlderInput = true;
+				if (olderRows.size < rows.length) {
+					estimates = estimates.filter(({ row }) => olderRows.has(row));
+					preferredOlderInput = true;
+				}
 			}
 		}
 		const selectionRows = preferredOlderInput ? estimates.map(({ row }) => row) : rows;
