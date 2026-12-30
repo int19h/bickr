@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import type { ApiErrorPayload, ApiSuccessPayload } from '@bickr/shared/model';
+import type { ApiErrorPayload, ApiSuccessPayload, ManualCompactionAcceptance } from '@bickr/shared/model';
 import { botById, userById } from '@bickr/shared/repository';
 import { fetchProviderResponse, ProviderTransportError } from '@bickr/shared/provider-transport';
 import { internalServiceAuthHeader } from '@bickr/shared/internal-service';
@@ -33,15 +33,15 @@ beforeEach(() => {
 afterEach(() => { storage.database.close(); vi.clearAllMocks(); vi.unstubAllGlobals(); vi.useRealTimers(); });
 function runtime() {
 	return Object.assign(Object.create(BotRuntime.prototype), {
-		state: { storage }, env: { INTERNAL_SERVICE_SECRET: 'test' }, agentLogs: logs,
+		state: { storage, waitUntil: vi.fn() }, env: { INTERNAL_SERVICE_SECRET: 'test' }, agentLogs: logs,
 		requireOwnerOrInternal: vi.fn(), beginMaintenanceOperation: vi.fn(), finishMaintenanceOperation: vi.fn(),
 		botWithEffectivePostingSettings: async (bot: unknown) => bot,
 		effectiveProviderSettings: async () => ({ settings: { model: 'test', baseUrl: 'https://provider.test' } }),
 		exportRecentProviderUsage: vi.fn(), compactLoopMessageBatchesForSession: vi.fn(async (..._args: unknown[]) => messages.activeLoopMessageRows()),
 	});
 }
-function post(instance: ReturnType<typeof runtime>): Promise<Response> {
-	return instance.fetch(new Request('http://localhost/bots/participant/compact', { method: 'POST', headers: { [internalServiceAuthHeader]: 'test' } }));
+function post(instance: ReturnType<typeof runtime>, asynchronous = false, signal?: AbortSignal): Promise<Response> {
+	return instance.fetch(new Request(`http://localhost/bots/participant/compact${asynchronous ? '?async=1' : ''}`, { method: 'POST', signal, headers: { [internalServiceAuthHeader]: 'test' } }));
 }
 function append(origin: 'provider_response' | 'compaction' = 'provider_response') {
 	return messages.appendLoopMessage(testResultContext, 'old', { role: 'assistant', content: 'Retained history' }, origin);
@@ -101,6 +101,83 @@ it('returns an error after a later batch fails while retaining the earlier summa
 	expect(messages.activeLoopMessageRows().some(row => row.origin === 'compaction')).toBe(true);
 });
 
+it('accepts before a 130-second provider operation and retains a partial result after disconnect', async () => {
+	vi.useFakeTimers();
+	append();
+	const instance = runtime();
+	const client = new AbortController();
+	instance.compactLoopMessageBatchesForSession.mockImplementation(async (_context: unknown, _bot: unknown, _settings: unknown, runId: string, signal: AbortSignal) => {
+		await new Promise(resolve => setTimeout(resolve, 130_000));
+		signal.throwIfAborted();
+		summary(runId);
+		throw new ProviderRequestError(503, 'test', 'https://provider.test', 'Private provider diagnostic.');
+	});
+	const started = Date.now();
+	const response = await post(instance, true, client.signal);
+	expect(response.status).toBe(202);
+	const { data: { compaction } } = await response.json() as ApiSuccessPayload<{ compaction: ManualCompactionAcceptance }>;
+	if (compaction.kind !== 'accepted') throw new Error('Expected accepted compaction');
+	const { sessionId, runId } = compaction;
+	expect(Date.now()).toBe(started);
+	expect(instance.latestManualCompaction()).toEqual({ sessionId, runId, outcome: { kind: 'pending' } });
+	expect(instance.state.waitUntil).toHaveBeenCalledOnce();
+	expect(storage.sql.exec('SELECT id FROM compaction_sessions').toArray()).toEqual([{ id: sessionId }]);
+	client.abort();
+	await vi.advanceTimersByTimeAsync(129_999);
+	expect(instance.finishMaintenanceOperation).not.toHaveBeenCalled();
+	expect(instance.latestManualCompaction().outcome.kind).toBe('pending');
+	await vi.advanceTimersByTimeAsync(1);
+	await instance.state.waitUntil.mock.calls[0][0];
+	expect(instance.latestManualCompaction()).toEqual({
+		sessionId, runId, outcome: {
+			kind: 'partial', summarySeqs: [2],
+			message: 'The inference provider rejected the compaction request with HTTP 503. Try again later.',
+		},
+	});
+	expect(logs.session(sessionId).outcome).toMatchObject({ error: { message: expect.stringContaining('Private provider diagnostic.') } });
+	expect(instance.exportRecentProviderUsage).toHaveBeenCalledOnce();
+	expect(instance.finishMaintenanceOperation).toHaveBeenCalledOnce();
+});
+
+it('retains the latest pointer across recovery and omits a pruned session', () => {
+	const instance = runtime();
+	const id = logs.startSession('run', { kind: 'manual' });
+	instance.setRuntimeState('latest_async_manual_compaction', id);
+	summary('run');
+	logs.recoverInterrupted();
+	expect(instance.latestManualCompaction()).toEqual({
+		sessionId: id, runId: 'run',
+		outcome: { kind: 'partial', summarySeqs: [1], message: 'Compaction was interrupted.' },
+	});
+	logs.clear();
+	expect(instance.latestManualCompaction()).toBeUndefined();
+});
+
+it('keeps a committed summary successful when usage export fails', async () => {
+	append();
+	const instance = runtime();
+	instance.compactLoopMessageBatchesForSession.mockImplementation(async (_context: unknown, _bot: unknown, _settings: unknown, runId: string) => {
+		const retired = messages.activeLoopMessageRows();
+		summary(runId);
+		return retired;
+	});
+	instance.exportRecentProviderUsage.mockRejectedValue(new Error('Usage store offline'));
+	expect((await post(instance, true)).status).toBe(202);
+	await instance.state.waitUntil.mock.calls[0][0];
+	expect(instance.latestManualCompaction().outcome).toEqual({ kind: 'succeeded', summarySeq: 2 });
+	expect(instance.finishMaintenanceOperation).toHaveBeenCalledOnce();
+});
+
+it('keeps unknown failure diagnostics in the session detail', async () => {
+	append();
+	const instance = runtime();
+	instance.compactLoopMessageBatchesForSession.mockRejectedValue(new Error('Internal diagnostic'));
+	expect((await post(instance, true)).status).toBe(202);
+	await instance.state.waitUntil.mock.calls[0][0];
+	expect(instance.latestManualCompaction().outcome).toEqual({ kind: 'failed', message: 'Compaction failed. Check the compaction log.' });
+	expect(logs.session(sessionId()).outcome).toMatchObject({ error: { message: 'Internal diagnostic' } });
+});
+
 it('rejects a manual batch run that returns without a summary', async () => {
 	append();
 	const instance = runtime();
@@ -116,6 +193,10 @@ it.each(['empty', 'summary'] as const)('skips provider work for %s history', asy
 	const response = await post(instance);
 	expect(response.status).toBe(200);
 	expect(await response.json()).toEqual({ ok: true, data: { compacted: { messageCount: 0 } } });
+	const asyncResponse = await post(instance, true);
+	expect(asyncResponse.status).toBe(200);
+	expect(await asyncResponse.json()).toEqual({ ok: true, data: { compaction: { kind: 'skipped' } } });
+	expect(instance.state.waitUntil).not.toHaveBeenCalled();
 	expect(instance.compactLoopMessageBatchesForSession).not.toHaveBeenCalled();
 	expect(storage.sql.exec('SELECT id FROM compaction_sessions').toArray()).toEqual([]);
 });

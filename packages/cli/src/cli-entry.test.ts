@@ -2,6 +2,7 @@ import { execFile } from "node:child_process";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { describe, expect, it } from "vitest";
+import { runCli, startStubApi } from "./test-harness";
 
 const run = promisify(execFile);
 const entry = join(import.meta.dirname, "index.ts");
@@ -40,3 +41,23 @@ describe("bickr usage", () => {
 		expect(text).toContain("bickr bots notifications read <bot> <notification-id...>");
 	}, 30_000);
 });
+
+it("prints compact acceptance as data or a raw envelope", async () => {
+	const data = { compaction: { kind: "accepted", sessionId: "session", runId: "run" } };
+	const envelope = { ok: true, data };
+	const api = await startStubApi(() => ({ status: 202, body: envelope }));
+	try {
+		const args = ["bots", "runtime", "compact", "bot_test"];
+		const [normal, raw] = await Promise.all([runCli(api.port, args), runCli(api.port, [...args, "--raw"])]);
+		expect(normal.code).toBe(0);
+		expect(raw.code).toBe(0);
+		expect(JSON.parse(normal.stdout)).toEqual(data);
+		expect(JSON.parse(raw.stdout)).toEqual(envelope);
+		expect(api.requests.map(item => [item.method, item.pathname, item.searchParams.toString()])).toEqual([
+			["POST", "/api/me/bots/bot_test/runtime/compact", "async=1"],
+			["POST", "/api/me/bots/bot_test/runtime/compact", "async=1"],
+		]);
+	} finally {
+		await api.close();
+	}
+}, 10_000);

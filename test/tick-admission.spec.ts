@@ -3,8 +3,8 @@ import { proposedRunNextDueAt } from '../workers/agent-runtime/src/runtime/run-l
 import { internalServiceTestEnv, internalServiceTestHeaders } from "./helpers/internal-service-auth";
 import { withTestRunLiveness } from "./helpers/index-harness";
 import { attachTestRunLiveness, memoryRuntimeSql } from "./helpers/index-harness";
-import { beforeEach, describe, expect, it } from "vitest";
-import { env as testEnv } from "cloudflare:test";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { env as testEnv, evictDurableObject, runInDurableObject } from "cloudflare:test";
 import { clearKv, resetD1Schema } from "./helpers/d1-schema";
 import { duringMaintenance } from "./helpers/maintenance";
 import { ExclusiveOperationQueue } from "@bickr/shared/exclusive-operation-queue";
@@ -22,6 +22,11 @@ import {
 } from "../packages/shared/src/model";
 import type { RuntimeRunTrigger } from "../workers/agent-runtime/src/types";
 import { kvKeys } from "../packages/shared/src/storage";
+import { createSession } from "../packages/shared/src/auth-sessions";
+import { upsertUserIndexProjection } from "../packages/shared/src/repository";
+import { onRequestPost as postCompact } from "../apps/web/functions/api/me/bots/[botId]/runtime/compact";
+import { onRequestGet as getCompactionSession } from "../apps/web/functions/api/me/bots/[botId]/runtime/compaction-sessions/[id]";
+import { AgentLogStore } from "../workers/agent-runtime/src/runtime/agent-log-store";
 
 const testLanguage = "en" as LanguageTag;
 const ownerId = "usr_tick_admission";
@@ -139,6 +144,88 @@ describe("BotRuntime tick admission", () => {
 		});
 		expect(order).toEqual(["compact-start", "compact-end"]);
 	});
+
+	it("keeps async compaction reserved after acceptance and through usage export", async () => {
+		await seedBotRuntimeRow({ status: "idle" });
+		const owner = { ...await seedBotDocuments(), profileCompletedAt: now };
+		await testEnv.BICKR_KV.put(kvKeys.user(owner.id), JSON.stringify(owner));
+		await upsertUserIndexProjection(testEnv.BICKR_D1, owner);
+		const { cookieValue } = await createSession(testEnv.BICKR_D1, owner.id);
+		const namespace = (testEnv as unknown as { BOT_RUNTIME: DurableObjectNamespace }).BOT_RUNTIME;
+		const stub = namespace.get(namespace.idFromName(botId));
+		const controls = awaitableCompactionControls(stub);
+		await controls.install();
+		const asyncRequest = () => new Request(`${compactRequest().url}?async=1`, compactRequest());
+		const client = new AbortController();
+		const env = { ...testEnv, AGENT_RUNTIME: { fetch: (request: Request) => stub.fetch(request) } };
+		const headers = { cookie: `bickr_session=${cookieValue}` };
+		const result = await postCompact({
+			env, params: { botId },
+			request: new Request(`https://owner.example/api/me/bots/${botId}/runtime/compact?async=1`, {
+				method: "POST", headers, signal: client.signal,
+			}),
+		} as Parameters<typeof postCompact>[0]);
+		expect(result.status).toBe(202);
+		const { data: { compaction: { kind, sessionId, runId } } } = await result.json() as {
+			data: { compaction: { kind: string; sessionId: string; runId: string } };
+		};
+		expect(kind).toBe("accepted");
+		const compaction = { sessionId, runId };
+		client.abort();
+		const read = (path: string) => json(stub.fetch(new Request(`https://internal.bickr/bots/${botId}/${path}`, {
+			headers: { ...internalServiceTestHeaders, "x-bickr-scheduler": "1" },
+		})));
+		try {
+			expect(await read("status")).toMatchObject({
+				data: { status: { status: "idle", manualCompaction: { ...compaction, outcome: { kind: "pending" } } } },
+			});
+			expect(await read("messages?panel=1")).toMatchObject({
+				data: { status: { manualCompaction: { ...compaction, outcome: { kind: "pending" } } } },
+			});
+			const detail = await getCompactionSession({
+				env, params: { botId, id: sessionId },
+				request: new Request(`https://owner.example/api/me/bots/${botId}/runtime/compaction-sessions/${sessionId}?status=1`, { headers }),
+			} as Parameters<typeof getCompactionSession>[0]);
+			expect(await detail.json()).toMatchObject({ data: { compaction: { ...compaction, outcome: { kind: "pending" } } } });
+			const [duplicate, reset, tick] = await Promise.all([stub.fetch(asyncRequest()), stub.fetch(clearHistoryRequest()), json<TickResponsePayload>(stub.fetch(tickRequest()))]);
+			expect(duplicate.status).toBe(409);
+			expect(reset.status).toBe(409);
+			expect(tick.data.run.status).toBe("already_running");
+			await controls.releaseProvider();
+			await controls.assertCalls({ provider: 1, usage: 1, busy: true });
+			expect(await read("status")).toMatchObject({
+				data: { status: { manualCompaction: { ...compaction, outcome: { kind: "skipped" } } } },
+			});
+			expect((await stub.fetch(asyncRequest())).status).toBe(409);
+		} finally {
+			await controls.releaseProvider();
+			await controls.releaseUsage();
+		}
+		await controls.assertCalls({ provider: 1, usage: 1, busy: false });
+		expect((await stub.fetch(clearHistoryRequest())).status).toBe(200);
+		expect(await read("status")).not.toHaveProperty("data.status.manualCompaction");
+	});
+
+	it("publishes an interrupted manual compaction after the Durable Object restarts", async () => {
+		const restartBotId = "bot_compaction_restart";
+		await seedBotRuntimeRow({ botId: restartBotId, status: "idle" });
+		const namespace = (testEnv as unknown as { BOT_RUNTIME: DurableObjectNamespace }).BOT_RUNTIME;
+		const stub = namespace.get(namespace.idFromName(restartBotId));
+		const runId = "before-restart";
+		const sessionId = await runInDurableObject(stub, (_, state) => state.storage.transactionSync(() => {
+			const id = new AgentLogStore(state.storage).startSession(runId, { kind: "manual" });
+			state.storage.sql.exec("INSERT INTO runtime_state(key, value_json) VALUES (?, ?)", "latest_async_manual_compaction", JSON.stringify(id));
+			return id;
+		}));
+		await evictDurableObject(stub);
+		const status = await json(stub.fetch(new Request(`https://internal.bickr/bots/${restartBotId}/status`, {
+			headers: { ...internalServiceTestHeaders, "x-bickr-scheduler": "1" },
+		})));
+		expect(status).toMatchObject({ data: { status: {
+			status: "idle",
+			manualCompaction: { sessionId, runId, outcome: { kind: "failed", message: "Compaction was interrupted." } },
+		} } });
+	}, 15_000);
 
 	it("rejects clear-history while a tick is running", async () => {
 		await seedBotRuntimeRow({ status: "idle" });
@@ -742,6 +829,43 @@ function testRuntimeHarness(): RuntimeHarness {
 	return { runtime, tickBodies, tickStarted, releaseTick, events };
 }
 
+function awaitableCompactionControls(stub: DurableObjectStub) {
+	type Controls = TestRuntime & { releaseProvider: () => void; releaseUsage: () => void; providerCalls: number; usageCalls: number };
+	const visit = <T>(callback: (runtime: Controls) => T) => runInDurableObject(stub, instance => callback(instance as unknown as Controls));
+	return {
+		install: () => visit(runtime => {
+			const provider = deferred<void>();
+			const usage = deferred<void>();
+			Object.assign(runtime, {
+				releaseProvider: provider.resolve,
+				releaseUsage: usage.resolve,
+				providerCalls: 0,
+				usageCalls: 0,
+				botWithEffectivePostingSettings: (bot: BotDocument) => bot,
+				effectiveProviderSettings: () => ({ settings: { model: "test" } }),
+				compactionCandidateRows: () => [{ seq: 1, origin: "provider_response" }],
+				compactLoopMessageBatchesForSession: async () => {
+					runtime.providerCalls += 1;
+					await provider.promise;
+					return [];
+				},
+				exportRecentProviderUsage: async () => {
+					runtime.usageCalls += 1;
+					await usage.promise;
+				},
+			});
+		}),
+		releaseProvider: () => visit(runtime => runtime.releaseProvider()),
+		releaseUsage: () => visit(runtime => runtime.releaseUsage()),
+		assertCalls: (expected: { provider: number; usage: number; busy: boolean }) => vi.waitFor(async () => {
+			const calls = await visit(runtime => ({
+				provider: runtime.providerCalls, usage: runtime.usageCalls, busy: runtime.activeMaintenanceOperation !== null,
+			}));
+			expect(calls).toEqual(expected);
+		}),
+	};
+}
+
 function fakeRuntimeState(): DurableObjectState {
 	return {
 		storage: {
@@ -806,7 +930,7 @@ function testBotDocument(): BotDocument {
 	};
 }
 
-async function seedBotDocuments(): Promise<void> {
+async function seedBotDocuments(): Promise<UserDocument> {
 	const user: UserDocument = {
 		id: ownerId,
 		type: "user",
@@ -850,6 +974,7 @@ async function seedBotDocuments(): Promise<void> {
 			bot.updatedAt,
 		),
 	]);
+	return user;
 }
 
 async function seedBotRuntimeRow(input: {

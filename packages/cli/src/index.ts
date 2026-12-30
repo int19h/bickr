@@ -683,7 +683,8 @@ async function botsRuntimeCommand(ctx: CommandContext, args: string[]): Promise<
 		return;
 	}
 	if (subcommand === "stop" || subcommand === "compact") {
-		await printGenericEnvelope(ctx, ctx.client.request(`/me/bots/${encodeURIComponent(botId)}/runtime/${subcommand}`, { method: "POST" }));
+		const query = subcommand === "compact" ? "?async=1" : "";
+		await printGenericEnvelope(ctx, ctx.client.request(`/me/bots/${encodeURIComponent(botId)}/runtime/${subcommand}${query}`, { method: "POST" }));
 		return;
 	}
 	if (subcommand === "inject") {

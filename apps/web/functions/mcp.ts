@@ -1231,7 +1231,7 @@ function runtimeTools(): McpTool[] {
 		readRuntime("get_runtime_context_budget", "Get runtime context budget", "Read context budget for one Bickr bot runtime.", (args) => `/bots/${encodeURIComponent(text(args.botId, "Bot ID"))}/context-budget`),
 		action("run_runtime_tick", "Run runtime tick", "Start a Bickr bot runtime tick.", (args) => `/bots/${encodeURIComponent(text(args.botId, "Bot ID"))}/tick`, (args) => args.body),
 		action("stop_runtime", "Stop runtime", "Stop a Bickr bot runtime.", (args) => `/bots/${encodeURIComponent(text(args.botId, "Bot ID"))}/stop`),
-		action("compact_runtime", "Compact runtime", "Compact a Bickr bot runtime context.", (args) => `/bots/${encodeURIComponent(text(args.botId, "Bot ID"))}/compact`),
+		action("compact_runtime", "Compact runtime", "Start compaction. Follow the accepted session ID in get_runtime_status at data.status.manualCompaction.", (args) => `/bots/${encodeURIComponent(text(args.botId, "Bot ID"))}/compact?async=1`),
 		action("inject_runtime", "Inject runtime text", "Inject text into a Bickr bot runtime.", (args) => `/bots/${encodeURIComponent(text(args.botId, "Bot ID"))}/inject`, (args) => ({ text: text(args.text, "Injection text") }), withRequired(runtimeActionSchema, ["botId", "text"])),
 		action(
 			"update_runtime_context_budget",

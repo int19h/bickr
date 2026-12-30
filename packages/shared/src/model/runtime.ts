@@ -469,6 +469,14 @@ export type BotContextBudget = {
 	worldPromptTokens: number;
 };
 
+export type ManualCompactionAcceptance = { kind: "accepted"; sessionId: string; runId: string } | { kind: "skipped" };
+export type ManualCompactionStatus = {
+	sessionId: string;
+	runId: string;
+	outcome: { kind: "pending" } | { kind: "skipped" } | { kind: "succeeded"; summarySeq: number }
+		| { kind: "failed"; message: string } | { kind: "partial"; summarySeqs: number[]; message: string };
+};
+
 export type BotRuntimeStatus = {
 	botId: string;
 	enabled: boolean;
@@ -479,10 +487,11 @@ export type BotRuntimeStatus = {
 	lastRunAt?: string;
 	nextDueAt?: string | null;
 	lastError?: string;
+	manualCompaction?: ManualCompactionStatus;
 };
 
 /** Status fields the loop panel paints. Census, last error, and last run time stay off this reply. */
-export type PanelRuntimeStatus = Pick<BotRuntimeStatus, "botId" | "enabled" | "status"> & Partial<Pick<BotRuntimeStatus, "activeRunId" | "pendingStopRunId" | "stopState" | "nextDueAt">>;
+export type PanelRuntimeStatus = Pick<BotRuntimeStatus, "botId" | "enabled" | "status"> & Partial<Pick<BotRuntimeStatus, "activeRunId" | "pendingStopRunId" | "stopState" | "nextDueAt" | "manualCompaction">>;
 
 /** A panel message entry names the row. The message object is sent once, in `messages`. */
 export type PanelMessageEntry = {

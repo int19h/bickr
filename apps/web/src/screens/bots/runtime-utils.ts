@@ -6,24 +6,20 @@ import {
 	type BotRuntimeEventType,
 	type PanelLifecycleEvent,
 } from "@bickr/shared/model";
-import { compactionFailedMessage } from "@bickr/shared/runtime-errors";
 import { loopMessageSort } from "../../loop-message-order";
 import {
 	isLiveProviderLoopMessage,
 	removeLiveProviderLoopMessagesForFinalizedMessages,
 } from "../../loop-message-streams";
 
+export const automaticCompactionPendingMessage = "Compacting loop context...";
+
 const compactionToasts = {
-	pending: "Compacting loop context...",
 	complete: "Loop context compacted.",
-	failed: compactionFailedMessage,
+	failed: "Loop context compaction failed.",
 } as const;
 
 const compactionToastText: ReadonlySet<string> = new Set(Object.values(compactionToasts));
-
-export function isPendingRuntimeCompactionToast(message: string): boolean {
-	return message === compactionToasts.pending;
-}
 
 export function isRuntimeCompactionToast(message: string): boolean {
 	return compactionToastText.has(message);
@@ -62,7 +58,6 @@ export function runtimeCompactionMessage(event: BotRuntimeEvent): string | null 
 		return null;
 	}
 	const status = (payload as { status?: unknown }).status;
-	if (status === "pending") return compactionToasts.pending;
 	if (status === "complete") return compactionToasts.complete;
 	if (status === "failed") return compactionToasts.failed;
 	return null;
