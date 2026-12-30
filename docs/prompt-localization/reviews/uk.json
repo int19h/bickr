@@ -1,8 +1,8 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+  "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
   "locale": "uk",
-  "status": "approved",
+  "status": "partially_pending_translation",
   "leadReason": "Accept the exact Ukrainian proposal. Both reviewers accept all nineteen disputed units and find no additional defect. Native relative-time fragments and count forms preserve every quantity and direction. Gender-neutral narration keeps the participant role. The corrected instrumental, follow terminology, explicit relationship direction, and member-list headings retain the source meaning.",
   "terminologyDecisions": {
     "follow": "Use підписуватися for the participant follow action, consistently with tool descriptions.",
@@ -1839,7 +1839,7 @@
     },
     "compaction": {
       "finalHash": "d74e0edad1c52238c8ed737ec2accaf0a7f8576928b16c012aa6786d708996da",
-      "finalTemplateHash": "c4b28c9fbeb05caa927b054bee611bcfed49af4d058b854c8317dfbb6d92d7fb",
+      "finalTemplateHash": "db4e16b043ef13929167e2f03cedcf84ca3aaaf7596083d3407c91fa89f451ef",
       "draftHashes": {
         "codex": "b5a5ffc9fc9a132a464add66671f4ee0c0897e89a3a23302f6a60ce2820c14a2",
         "opus": "dcdb4ca168706ecd96c2619c6c0ce1788ce473e639907eb993a250562e926a2b",
@@ -2384,6 +2384,24 @@
           "changedAfterComparison": false,
           "finalFollowUp": {},
           "finalDiscussion": {}
+        },
+        "compaction.fallback.system": {
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Use polite plural Ukrainian imperatives, established свої спогади and від першої особи matching compaction.persona.instruction, introduce {{language}} after такою мовою: so nominative feminine adjectives and multi-word language names fit without inflection, use всередині них for минулі повідомлення, дії та результати, keep рішення та відкриті зобов’язання, separate пройшли успішно, зазнали невдачі, and що залишається незробленим, and omit свій профіль і системні інструкції.",
+          "reviewerReason": null,
+          "finalValueHash": "06cb15047899e6d735430346e81949c782623557cf549af7ab6f6b1aed8c4022"
+        },
+        "compaction.fallback.actions": {
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Report past actions and results in neutral present-tense Ukrainian with Застосунок Bickr повідомляє про ці минулі дії та результати. before {{actions}}.",
+          "reviewerReason": null,
+          "finalValueHash": "cce174f05277a4b1fe44431fd89900f25c1f0533dd6b692b7d29d5136cbb5fee"
         }
       }
     },
@@ -10886,6 +10904,33 @@
         ]
       },
       "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
+    },
+    {
+      "task": "compaction-fallback-text",
+      "date": "2026-12-29",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Use polite plural Ukrainian imperatives, established свої спогади and від першої особи matching compaction.persona.instruction, introduce {{language}} after такою мовою: so nominative feminine adjectives and multi-word language names fit without inflection, use всередині них for минулі повідомлення, дії та результати, keep рішення та відкриті зобов’язання, separate пройшли успішно, зазнали невдачі, and що залишається незробленим, and omit свій профіль і системні інструкції. Report past actions and results in neutral present-tense Ukrainian with Застосунок Bickr повідомляє про ці минулі дії та результати. before {{actions}}.",
+      "reviewerReason": null,
+      "sourceCommit": "e3622b787d38dcfc5e0fcd6760984251186a02d9",
+      "previousCatalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+      "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
+      "previousFinalTemplateHashes": {
+        "compaction": "c4b28c9fbeb05caa927b054bee611bcfed49af4d058b854c8317dfbb6d92d7fb"
+      },
+      "finalTemplateHashes": {
+        "compaction": "db4e16b043ef13929167e2f03cedcf84ca3aaaf7596083d3407c91fa89f451ef"
+      },
+      "units": [
+        "compaction.fallback.actions",
+        "compaction.fallback.system"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": []
     }
   ],
   "followUpReviews": [

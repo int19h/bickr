@@ -1,8 +1,8 @@
 {
   "sourceHash": "9b516e696fa440cdbe5c24737002ce8566e677b54b44d438215a8a2d4b1cad51",
-  "catalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+  "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
   "locale": "eo",
-  "status": "approved",
+  "status": "partially_pending_translation",
   "leadReason": "Accept the Esperanto catalog after both reviewers accept all five exact follow-up units. JSON-objekto and resumo de memoroj stay consistent. The explicit quotation-mark phrase states the repair precisely. Native list and time patterns do not depend on the platform’s unsupported list or relative-time formatters.",
   "terminologyDecisions": {
     "quoted": "Use enfermitaj en citiloj in malformed-call recovery to mean enclosed in quotation marks.",
@@ -1920,7 +1920,7 @@
     },
     "compaction": {
       "finalHash": "f62ddeafee779be7b2783a979ff2aa68c6751ebd9048e63c37f909fa02bc8fc6",
-      "finalTemplateHash": "79c8920297cc6484284fb0eba319d9f3245e587d3d09e566d7ac0da50ef5ed40",
+      "finalTemplateHash": "4ae3c38d6208ca6048b0785cc9cb725e804fb720e695305fa76be9b585e9e4b6",
       "draftHashes": {
         "codex": "2f2c5fb4f6d47313c12032f7e2b18a079b3dda99ae855a66d0fd282ffe427a27",
         "opus": "40fb1f2d92136081c56c9bfe8239f45a13cdb7e5b27ee2798bfc3797f8958448",
@@ -2498,6 +2498,24 @@
           "changedAfterComparison": false,
           "finalFollowUp": {},
           "finalDiscussion": {}
+        },
+        "compaction.fallback.system": {
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Use standard Esperanto imperatives and accusatives, introduce {{language}} after en la jena lingvo: so both -a language adjectives and -o language nouns fit grammatically, match traktu ... kiel historion to main.md predicative accusative usage, use plural en ili for past messages, actions, and results, use nefermitajn devontigojn matching schema.yaml nefermitajn, and distinguish sukcesis, malsukcesis, and kio restas nefarita.",
+          "reviewerReason": null,
+          "finalValueHash": "167e1550dbfdce52b8e873933c5d90546610db8b5efcd541325a65865a1110fc"
+        },
+        "compaction.fallback.actions": {
+          "provenance": "lead_translation",
+          "lead": "agy-carbon",
+          "reviewerSessions": [],
+          "reviewedCommit": null,
+          "leadReason": "Report past actions and results in neutral present-tense Esperanto with La aplikaĵo Bickr raportas ĉi tiujn pasintajn agojn kaj rezultojn. before {{actions}}.",
+          "reviewerReason": null,
+          "finalValueHash": "247c682e1c6c2f20de3113edf3f6fbd90cc1a91a5e96df677ffcc1d0ced05510"
         }
       }
     },
@@ -11149,6 +11167,33 @@
         ]
       },
       "screeningReportHash": "5f0dde1602b934e3cedd661b4bc7c42f5082111cdbe274def9bdf0a087ac87f9"
+    },
+    {
+      "task": "compaction-fallback-text",
+      "date": "2026-12-29",
+      "provenance": "lead_translation",
+      "lead": "agy-carbon",
+      "reviewerSessions": [],
+      "reviewedCommit": null,
+      "leadReason": "Use standard Esperanto imperatives and accusatives, introduce {{language}} after en la jena lingvo: so both -a language adjectives and -o language nouns fit grammatically, match traktu ... kiel historion to main.md predicative accusative usage, use plural en ili for past messages, actions, and results, use nefermitajn devontigojn matching schema.yaml nefermitajn, and distinguish sukcesis, malsukcesis, and kio restas nefarita. Report past actions and results in neutral present-tense Esperanto with La aplikaĵo Bickr raportas ĉi tiujn pasintajn agojn kaj rezultojn. before {{actions}}.",
+      "reviewerReason": null,
+      "sourceCommit": "e3622b787d38dcfc5e0fcd6760984251186a02d9",
+      "previousCatalogSourceHash": "795ce2958e20da5ef41263232b82eeaaa193056ac48c49684010c6522f71319b",
+      "catalogSourceHash": "2b41b00ca6e30c345ba0c1fc0fd432b782a25bb9a533bdb02259e4a2d8cb00e4",
+      "previousFinalTemplateHashes": {
+        "compaction": "79c8920297cc6484284fb0eba319d9f3245e587d3d09e566d7ac0da50ef5ed40"
+      },
+      "finalTemplateHashes": {
+        "compaction": "4ae3c38d6208ca6048b0785cc9cb725e804fb720e695305fa76be9b585e9e4b6"
+      },
+      "units": [
+        "compaction.fallback.actions",
+        "compaction.fallback.system"
+      ],
+      "status": "pending_review",
+      "reviewedDraftCommit": null,
+      "reportHash": null,
+      "uncertainties": []
     }
   ],
   "followUpReviews": [

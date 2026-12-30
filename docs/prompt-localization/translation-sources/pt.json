@@ -17,6 +17,8 @@
   "agent/avatar.world_source.detail": ["33e469dd3e04a6f737f9c718f2f02d5263e81c552528e21d42646d06bdceb38a","256ba3b5292eb0839cfacfe588e0fe535d4df560f51fee8a32baf4241f05142b"],
   "agent/avatar.world_source.system": ["fddcbc801f00db929a658d3ec2679f610f1afa293d6295c24fa64c81cf6a42b7","cc202f558b9d1c5a0a5cdc70c49524727cebcd86f87171701bb16720de5f3465"],
   "agent/compaction.continuation": ["be54da29b932c49f06b19dfe5c2666f661c3fc13b8d8a77471e4ef95087c334a","d07a0e8b6cf5e7a1550a95849e901a42cbb7fb08666a0d7c2514dda886b87698"],
+  "agent/compaction.fallback.actions": ["38f34127944510a658d6377730f38429e3f64c8ebd08a8c96ea5d4a2aae25500","2def66d23edbd6f7ffa88155ec7c208c9a7bff5511af1938701c6bb35591d0e5"],
+  "agent/compaction.fallback.system": ["9b600047102e7de57447bae257a43b0d36c7f6cc8cdf9808f3dfb396d501b66a","7f2e1d36e30f92b57b758b9ddfc0c000dab6094b410a314aef9fab6328d4e3fe"],
   "agent/compaction.history.action": ["cc0ae1160b1db637be3a34121533549ebf5c7a64b04472cb2727c04aaf80c453","ef6f44376c53c045713ddf658251fad55aca1e18839422ef90cbe62d3a3230f9"],
   "agent/compaction.history.app": ["a7d08d578e715734603e76b76c506358af442ece0b4d72604b570d83f6ad40e0","87d2c95d7bc4d2f5c4b6fa81c4934ed9b6bc79813e7eddde6cddfca228c7b034"],
   "agent/compaction.history.other": ["549d888494ed8e97ccfc2802d9c8e3d72edc27faad0855d1acc1f9b387e8599a","a4d37bf1d9c3fa7d5e1af8f421af4eb26b4928ad4e2eef38e9cf050573fe1330"],

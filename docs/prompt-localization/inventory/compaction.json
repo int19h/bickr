@@ -787,6 +787,40 @@
       ],
       "protectedTokens": [],
       "sourceTemplateHash": "82207e4f76e27fd716b2ec1ddd571399d1d9ea67b99e0aba2b52c7c2f6b88916"
+    },
+    {
+      "id": "compaction.fallback.system",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/compaction.yaml",
+        "line": 147
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/localization/messages.ts",
+          "line": 588,
+          "kind": "direct"
+        }
+      ],
+      "protectedTokens": [],
+      "sourceTemplateHash": "9b600047102e7de57447bae257a43b0d36c7f6cc8cdf9808f3dfb396d501b66a"
+    },
+    {
+      "id": "compaction.fallback.actions",
+      "definition": {
+        "file": "workers/agent-runtime/src/localization/en/compaction.yaml",
+        "line": 150
+      },
+      "sinks": [
+        {
+          "file": "workers/agent-runtime/src/localization/messages.ts",
+          "line": 592,
+          "kind": "direct"
+        }
+      ],
+      "protectedTokens": [
+        "Bickr"
+      ],
+      "sourceTemplateHash": "38f34127944510a658d6377730f38429e3f64c8ebd08a8c96ea5d4a2aae25500"
     }
   ]
 }
