@@ -1466,7 +1466,7 @@ describe("Compaction", () => {
 
 				await compactLoopMessageRows(
 					fakeBotDocument(),
-					{ text: englishInstructions, apiKey: "test-key", baseUrl: customProviderBaseUrl, model: "test-model", temperature: 0.2 },
+					{ text: englishInstructions, apiKey: "test-key", baseUrl: customProviderBaseUrl, model: "test-model", temperature: 0.2, compactionMode: "structured_output" },
 					"run-output-limit-shrink",
 					new AbortController().signal,
 					rows,
@@ -1598,7 +1598,7 @@ describe("Compaction", () => {
 
 				await compactLoopMessageRows(
 					fakeBotDocument(),
-					{ text: englishInstructions, apiKey: "test-key", baseUrl: customProviderBaseUrl, model: "test-model", temperature: 0.2 },
+					{ text: englishInstructions, apiKey: "test-key", baseUrl: customProviderBaseUrl, model: "test-model", temperature: 0.2, compactionMode: "structured_output" },
 					"run-output-limit-tiny-prefix",
 					new AbortController().signal,
 					rows,

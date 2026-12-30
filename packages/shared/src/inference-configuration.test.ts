@@ -255,6 +255,7 @@ describe("canonical inference configuration resolution", () => {
 		const account = node("account", "account_default", null, {});
 		const resolution = resolveInferenceConfiguration([account]);
 		const fields = inferenceFieldAnnotations({}, resolution);
+		expect(fields.compactionMode.effective).toBe("tool_call_cache_friendly");
 
 		for (const field of ["reasoning", "compactionMode", "promptCacheMode"] as const) {
 			expect(fields[field]).toMatchObject({
@@ -543,7 +544,8 @@ describe("canonical inference configuration resolution", () => {
 		expect(inferenceFieldAnnotations(legacyCompactionDefault, legacyResolution).compactionMode).toMatchObject({
 			override: { kind: "value", value: { kind: "bickr_automatic" } },
 			request: { kind: "value", value: { kind: "bickr_automatic" } },
-			adjustment: { kind: "bickr_automatic" },
+			effective: "tool_call_cache_friendly",
+			adjustment: { kind: "bickr_automatic", effective: "tool_call_cache_friendly" },
 		});
 	});
 

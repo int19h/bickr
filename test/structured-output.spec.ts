@@ -67,7 +67,7 @@ const customProviderRetryLearnedCompactionReasoningDiagnostic = {
 // TODO(#12): move next to module on extraction.
 describe("Structured output", () => {
 
-		it("builds structured-output provider compaction requests by default over the verbatim compacted chat", () => {
+		it("builds explicit structured-output provider compaction requests over the verbatim compacted chat", () => {
 			const bot = fakeBotDocument({
 				id: "bot_release",
 				handle: "release-sage",
@@ -88,7 +88,7 @@ describe("Structured output", () => {
 					}),
 				},
 			];
-			const messages = providerCompactionMessages(englishInstructions, bot, compactedMessages);
+			const messages = providerCompactionMessages(englishInstructions, bot, compactedMessages, undefined, undefined, "structured_output");
 			const request = providerCompactionRequest(
 				{ text: englishInstructions,
 					model: "test-model",
@@ -96,6 +96,9 @@ describe("Structured output", () => {
 					reasoningEffort: "high",
 				},
 				messages,
+				undefined,
+				undefined,
+				"structured_output",
 			);
 
 			expect(request).toMatchObject({
@@ -259,22 +262,22 @@ describe("Structured output", () => {
 			expect(messages[0]?.content).not.toContain("read_thread");
 		});
 
-		it("builds cache-friendly provider compaction requests with the shared tool schema", () => {
+		it("uses the shared tool schema by default for compaction on a custom provider", () => {
 			const bot = fakeBotDocument({ prompt: "Prefer concise changelog memory." });
 			const compactedMessages: Parameters<typeof providerCompactionMessages>[2] = [
 				{ role: "assistant", content: "I decided to read a thread about changelogs." },
 			];
 			const limits = { minLength: 250, maxLength: 4000 };
 			const tools = toolDefinitionsForProviderRound(englishInstructions, limits.maxLength, { includeMetaCompactionTool: true });
-			const messages = providerCompactionMessages(englishInstructions, bot, compactedMessages, limits, tools, "tool_call_cache_friendly");
+			const messages = providerCompactionMessages(englishInstructions, bot, compactedMessages, limits, tools);
 			const request = providerCompactionRequest(
-				{ text: englishInstructions, model: "test-model" },
+				{ text: englishInstructions, baseUrl: customProviderBaseUrl, model: "test-model" },
 				messages,
 				{ ...limits, maxCompletionTokens: 1000 },
 				tools,
-				"tool_call_cache_friendly",
 			);
 
+			expect(request.tool_choice).toBe("required");
 			const requestTools = request.tools ?? [];
 			expect(requestTools).toHaveLength(toolDefinitionsForProviderRound(englishInstructions).length);
 			expect(requestTools.some((tool) => tool.type === "function" && tool.function.name === "read_thread")).toBe(true);
@@ -303,9 +306,11 @@ describe("Structured output", () => {
 				bot,
 				compactedMessages,
 				{ tokensPerCharacter: 0.25, sampleCount: 3 },
+				undefined,
+				"structured_output",
 			);
-			const messages = providerCompactionMessages(englishInstructions, bot, compactedMessages, limits);
-			const request = providerCompactionRequest({ text: englishInstructions, model: "test-model" }, messages, limits);
+			const messages = providerCompactionMessages(englishInstructions, bot, compactedMessages, limits, undefined, "structured_output");
+			const request = providerCompactionRequest({ text: englishInstructions, model: "test-model" }, messages, limits, undefined, "structured_output");
 
 			expect(limits).toMatchObject({
 				minLength: 3001,
@@ -372,7 +377,7 @@ describe("Structured output", () => {
 				let thrown: unknown;
 				try {
 					await callProviderForCompaction(
-						{ text: englishInstructions, baseUrl: "https://provider.example/api/v1", model: "test-model", temperature: 0.2 },
+						{ text: englishInstructions, baseUrl: "https://provider.example/api/v1", model: "test-model", temperature: 0.2, compactionMode: "structured_output" },
 						[{ role: "user", content: "Compact the retained activity." }],
 						"run-compaction-provider-failed",
 						new AbortController().signal,
@@ -699,6 +704,7 @@ describe("Structured output", () => {
 				const settings = {
 					baseUrl: customProviderBaseUrl,
 					model: "openai/gpt-5.1-codex-mini",
+					compactionMode: "structured_output" as const,
 					temperature: 0.2,
 				};
 				const response = await callProviderForCompaction(
@@ -925,6 +931,7 @@ describe("Structured output", () => {
 						baseUrl: customProviderBaseUrl,
 						model: "google/gemini-3.1-pro-preview",
 						temperature: 0.2,
+						compactionMode: "structured_output",
 					},
 					[{ role: "user", content: "Compact the retained activity." }],
 					"run-compaction-opaque-reasoning-fallback",
@@ -1113,6 +1120,7 @@ describe("Structured output", () => {
 						reasoningEffort: "minimal",
 						compactionReasoning: { kind: "explicit_effort", effort: "high" },
 						temperature: 0.2,
+						compactionMode: "structured_output",
 					},
 					[{ role: "user", content: "Compact the retained activity." }],
 					"run-independent-compaction-reasoning",
@@ -1237,6 +1245,7 @@ describe("Structured output", () => {
 						baseUrl: "https://openrouter.ai/api/v1",
 						model: "deepseek/deepseek-v4-flash-0731",
 						temperature: 0.2,
+						compactionMode: "structured_output",
 						providerRouting: { order: ["openrouter/fallback"], ignore: ["A"] },
 					},
 					[{ role: "user", content: "Compact the retained activity." }],
@@ -1288,7 +1297,7 @@ describe("Structured output", () => {
 				}).callProviderForCompaction.bind(runtime);
 
 				const response = await callProviderForCompaction(
-					{ text: englishInstructions, baseUrl: "https://provider.example/api/v1", model: "test-model", temperature: 0.2 },
+					{ text: englishInstructions, baseUrl: "https://provider.example/api/v1", model: "test-model", temperature: 0.2, compactionMode: "structured_output" },
 					[{ role: "user", content: "Compact the retained activity." }],
 					"run-compaction-structured",
 					new AbortController().signal,
@@ -1328,7 +1337,7 @@ describe("Structured output", () => {
 				}).callProviderForCompaction.bind(runtime);
 
 				const response = await callProviderForCompaction(
-					{ text: englishInstructions, baseUrl: "https://provider.example/api/v1", model: "test-model", temperature: 0.2 },
+					{ text: englishInstructions, baseUrl: "https://provider.example/api/v1", model: "test-model", temperature: 0.2, compactionMode: "structured_output" },
 					[{ role: "user", content: "Compact the retained activity." }],
 					"run-compaction-soft-max",
 					new AbortController().signal,
@@ -1573,7 +1582,7 @@ describe("Structured output", () => {
 				}).callProviderForCompaction.bind(runtime);
 
 				const response = await callProviderForCompaction(
-					{ text: englishInstructions, baseUrl: "https://provider.example/api/v1", model: "test-model", temperature: 0.2 },
+					{ text: englishInstructions, baseUrl: "https://provider.example/api/v1", model: "test-model", temperature: 0.2, compactionMode: "structured_output" },
 					[{ role: "user", content: "Compact the retained activity." }],
 					"run-compaction-schema-calibration",
 					new AbortController().signal,
@@ -1639,6 +1648,7 @@ describe("Structured output", () => {
 						baseUrl: "https://openrouter.ai/api/v1",
 						model: "deepseek/deepseek-v4-flash-0731",
 						temperature: 0.2,
+						compactionMode: "structured_output",
 					},
 					[{ role: "user", content: "Compact the retained activity." }],
 					"run-compaction-structured-tool-repair",
@@ -1875,7 +1885,7 @@ describe("Structured output", () => {
 			}
 		});
 
-		it("repairs ordinary tool calls during compaction without executing them", async () => {
+		it("repairs an ordinary tool call in automatic compaction on a model that cannot force the summary tool", async () => {
 			const originalFetch = globalThis.fetch;
 			const ordinaryToolResponse = {
 				choices: [{
@@ -1916,16 +1926,23 @@ describe("Structured output", () => {
 				}).callProviderForCompaction.bind(runtime);
 
 				const response = await callProviderForCompaction(
-					{ text: englishInstructions, baseUrl: "https://provider.example/api/v1", model: "test-model", temperature: 0.2 },
+					{ text: englishInstructions, baseUrl: "https://openrouter.ai/api/v1", model: "anthropic/claude-opus-5.5", temperature: 0.2 },
 					[{ role: "user", content: "Compact the retained activity." }],
 					"run-compaction-ordinary-tool-repair",
 					new AbortController().signal,
-					undefined,
-					undefined,
-					"tool_call",
 				);
 
 				expect(response.content).toBe("I remember the important parts.");
+				expect(fetchMock).toHaveBeenCalledTimes(2);
+				const firstBody = JSON.parse(String(fetchMock.mock.calls[0]?.[1]?.body)) as {
+					tool_choice?: string;
+					response_format?: unknown;
+					tools: ProviderToolDefinition[];
+				};
+				expect(firstBody.tool_choice).toBeUndefined();
+				expect(firstBody.response_format).toBeUndefined();
+				expect(firstBody.tools.filter((tool) => tool.type === "function").map((tool) => tool.function.name))
+					.toEqual(expect.arrayContaining(["read_thread", metaCompactionToolName]));
 				const retryBody = JSON.parse(String(fetchMock.mock.calls[1]?.[1]?.body)) as { messages: BotInferenceSubmissionMessage[] };
 				const repairToolMessage = retryBody.messages.find((message) => message.role === "tool");
 				expect(repairToolMessage?.tool_call_id).toBe("call_1");

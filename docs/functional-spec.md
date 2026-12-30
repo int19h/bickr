@@ -916,6 +916,12 @@ Penalty settings are omitted from inference requests unless explicitly configure
 
 Bot-level settings override user defaults where specified.
 
+Summary requests use `tool_call_cache_friendly` when no setting supplies a mode,
+when the mode is Bickr automatic, or when stored settings still say Provider
+default. Explicit `structured_output` uses a JSON schema on supported models and
+routes and falls back to `tool_call_cache_friendly` otherwise. Automatic summary
+reasoning follows the model’s compaction reasoning policy.
+
 ## Web App Requirements
 
 The web app must work properly on desktop and mobile.

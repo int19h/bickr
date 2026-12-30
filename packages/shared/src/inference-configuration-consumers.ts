@@ -224,11 +224,13 @@ export function providerSettingsFromResolution(resolution: InferenceResolution):
 	const compactionReasoning = resolution.raw.compactionReasoning.state === "value"
 		? resolution.raw.compactionReasoning.value
 		: undefined;
+	const compactionModeRequest = resolution.raw.compactionMode.state === "value" ? resolution.raw.compactionMode.value : undefined;
 	return {
 		...(credential ? { apiKey: credential } : {}),
 		baseUrl: effective.baseUrl,
 		model: effective.model,
 		compactionMode: effective.compactionMode,
+		...(compactionModeRequest?.kind === "mode" ? { requestedCompactionMode: compactionModeRequest.mode } : {}),
 		...(compactionReasoning ? { compactionReasoning } : {}),
 		...(effective.promptCacheMode !== "off" ? { promptCacheMode: effective.promptCacheMode } : {}),
 		promptCacheRequest: effective.promptCacheIntent,

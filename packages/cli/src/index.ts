@@ -5,6 +5,7 @@ import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { setTimeout as sleep } from "node:timers/promises";
 import { isMadeId, makeId } from "@bickr/shared/ids";
 import {
+	defaultCompactionMode,
 	maxSearchPage,
 	maxSpotlightSendBots,
 	spotlightDeliveryFailureMessage,
@@ -1799,6 +1800,10 @@ Core commands:
   bickr export thread w/world/f/forum/t/thread --format json
   bickr export forum w/world/f/forum --range 1-500 --format ndjson
   bickr api GET /session
+
+Inference:
+  Bickr automatic uses ${defaultCompactionMode} for summaries.
+  bickr inference get cfg_ID shows the effective settings.
 
 Bot targets:
   Commands that act on a set of participants share one grammar, expanded by the

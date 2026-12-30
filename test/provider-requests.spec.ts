@@ -1453,6 +1453,9 @@ describe("Provider requests", () => {
 				toolCallRequest: { kind: "provider_default" },
 			},
 			[{ role: "user", content: "Compact this." }],
+			undefined,
+			undefined,
+			"structured_output",
 		);
 		expect(providerDefaultStructuredCompaction.tool_choice).toBe("none");
 
@@ -1630,7 +1633,7 @@ describe("Provider requests", () => {
 			baseUrl: customProviderBaseUrl,
 			model: "test-model",
 			toolCallRequest: { kind: "provider_default" },
-		}, messages).tool_choice).toBe("none");
+		}, messages, undefined, undefined, "structured_output").tool_choice).toBe("none");
 
 		const shapeDivergentPrefill = effectiveProviderSettingsForBot({
 			inferenceSettings: {
@@ -1783,7 +1786,7 @@ describe("Provider requests", () => {
 			const railroadSystem = activeProviderRequestMessages(fakeBotDocument(), settings, tools, "railroad")[0]?.content ?? "";
 			const atWillSystem = activeProviderRequestMessages(fakeBotDocument(), settings, tools, "at_will")[0]?.content ?? "";
 
-			expect(defaultSystem).not.toContain(metaCompactionToolName);
+			expect(defaultSystem).toContain(`Use ${metaCompactionToolName} only when directed.`);
 			expect(requireSystem).toContain("You MUST use one of the following tools: read_thread, vote, openrouter:web_search.");
 			expect(requireSystem).toContain(`Use ${metaCompactionToolName} only when directed.`);
 			expect(railroadSystem).toContain("You MUST use one of the following tools: read_thread, vote, openrouter:web_search.");
@@ -2014,9 +2017,10 @@ describe("Provider requests", () => {
 			compactionReasoningFloor: { kind: "reasoning_disabled" },
 			requiredToolCalls: { fallback: { supported: true } },
 			disabledReasoning: true,
-			defaultCompactionMode: "structured_output",
 			defaultToolCalls: "require",
 		});
+		expect(effectiveCompactionModeForModel(capableOpenRouterModel, true, undefined)).toBe("tool_call_cache_friendly");
+		expect(effectiveCompactionModeForModel(capableOpenRouterModel, true, "structured_output")).toBe("structured_output");
 		expect(known.defaultReasoningEffort).toBeUndefined();
 		expect(modelSupportsPrefill(capableOpenRouterModel, true)).toBe(true);
 		expect(modelSupportsRequiredToolCalls(capableOpenRouterModel, true)).toBe(true);
@@ -2036,7 +2040,6 @@ describe("Provider requests", () => {
 			compactionReasoningFloor: { kind: "model_default" },
 			requiredToolCalls: { fallback: { supported: false } },
 			disabledReasoning: false,
-			defaultCompactionMode: "tool_call_cache_friendly",
 			defaultToolCalls: "railroad",
 		});
 		expect(unknown.defaultReasoningEffort).toBeUndefined();
@@ -2058,7 +2061,6 @@ describe("Provider requests", () => {
 			compactionReasoningFloor: { kind: "model_default" },
 			requiredToolCalls: { fallback: { supported: false } },
 			disabledReasoning: false,
-			defaultCompactionMode: "tool_call_cache_friendly",
 			defaultToolCalls: "railroad",
 		});
 		expect(free.defaultReasoningEffort).toBeUndefined();
@@ -2087,7 +2089,6 @@ describe("Provider requests", () => {
 					reasoningOn: expect.objectContaining({ status: "supported" }),
 				})]),
 			},
-			defaultCompactionMode: "tool_call_cache_friendly",
 			defaultToolCalls: "require",
 		});
 		expect(compactionReasoningPolicyForModel(xiaomiModel, true, xiaomiFp8Routing)).toMatchObject({
@@ -2108,7 +2109,8 @@ describe("Provider requests", () => {
 		);
 		expect(effectiveStructuredToolCallsForModel(xiaomiModel, true, "require", xiaomiFp8Routing)).toBe("require");
 
-		expect(effectiveCompactionModeForModel("local/model", false, undefined)).toBe("structured_output");
+		expect(effectiveCompactionModeForModel("local/model", false, undefined)).toBe("tool_call_cache_friendly");
+		expect(effectiveCompactionModeForModel("local/model", false, "structured_output")).toBe("structured_output");
 		expect(effectiveReasoningEffortForModel("local/model", false, undefined)).toBe("minimal");
 		expect(effectiveSupportsPrefillForModel("local/model", false, undefined)).toBe(false);
 		expect(effectiveSupportsPrefillForModel("local/model", false, true)).toBe(true);
@@ -2213,7 +2215,7 @@ describe("Provider requests", () => {
 				{ OPENROUTER_BASE_URL: customProviderBaseUrl },
 			),
 		).toMatchObject({
-			compactionMode: "structured_output",
+			compactionMode: "tool_call_cache_friendly",
 			supportsPrefill: false,
 		});
 		expect(

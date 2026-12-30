@@ -1,6 +1,6 @@
 import { env as cloudflareEnv, runInDurableObject } from "cloudflare:test";
 import { botInferenceUsageRowsPerBatch as botInferenceUsageRowsPerBatchForTest } from "@bickr/shared/token-spend";
-import { providerChatCompletionRequest } from "../workers/agent-runtime/src/runtime/bot-runtime";
+import { providerChatCompletionRequest, providerFunctionToolsForBot } from "../workers/agent-runtime/src/runtime/bot-runtime";
 import { agentLogStoreStub } from "../workers/agent-runtime/src/runtime/agent-log-store.test-support";
 import { testResultContext } from '../workers/agent-runtime/src/runtime/result-render-context.test-support';
 import type { RuntimeBotDocument } from "../workers/agent-runtime/src/types";
@@ -896,7 +896,17 @@ describe("Submissions and usage", () => {
 	});
 
 		it("emits baseline-plus-delta prompt estimates for stored sanitized tool-call prefixes", async () => {
-			const sql = promptEstimateSqlForTest();
+			const retainedBaseline = { id: 10, prompt_tokens: 2_000 };
+			const legacySql = promptEstimateSqlForTest();
+			const sql = {
+				exec<T>(statement: string, ...args: unknown[]) {
+					if (statement.includes("FROM inference_attempts a")) {
+						return { toArray: () => [retainedBaseline] as T[] };
+					}
+					return legacySql.exec<T>(statement, ...args);
+				},
+			};
+			let retainedRequestBody: string;
 			const baselineLoopMessages = notificationToolPrefixMessages("synthetic_run_baseline_0");
 			const nextLoopMessages = [
 				...baselineLoopMessages,
@@ -904,7 +914,7 @@ describe("Submissions and usage", () => {
 			];
 			let activeLoopMessages = baselineLoopMessages;
 			const events: BotRuntimeEvent[] = [];
-			const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: agentLogStoreStub,
+			const runtime = Object.assign(Object.create(BotRuntime.prototype), { agentLogStore: () => ({ ...agentLogStoreStub.call({}), body: () => retainedRequestBody }),
 				env: { BICKR_D1: {} },
 				activeLoopMessageRows: () => [],
 				state: {
@@ -926,7 +936,6 @@ describe("Submissions and usage", () => {
 			const activeProviderRequestMessages = (BotRuntime.prototype as unknown as {
 				activeProviderRequestMessages: (_context: typeof testResultContext, bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>) => BotInferenceSubmissionMessage[];
 			}).activeProviderRequestMessages.bind(runtime, testResultContext);
-			const recordInferenceSubmission = (input: LegacySubmissionInput) => recordLegacySubmissionFixture(sql, input);
 			const ensureProviderPromptWithinBudget = (BotRuntime.prototype as unknown as {
 				ensureProviderPromptWithinBudget: (
 					bot: (BotDocument) & Pick<RuntimeBotDocument, 'text' | 'instructionLocale'>,
@@ -937,15 +946,8 @@ describe("Submissions and usage", () => {
 				) => Promise<unknown>;
 			}).ensureProviderPromptWithinBudget.bind(runtime);
 
-			recordInferenceSubmission({
-				seq: 10,
-				runId: "run-baseline",
-				purpose: "loop",
-				settings,
-				messages: activeProviderRequestMessages(bot),
-				createdAt: "2026-05-01T00:00:00.000Z",
-			});
-			sql.addProviderUsage({ requestSeq: 10, runId: "run-baseline", promptTokens: 2_000 });
+			const tools = providerFunctionToolsForBot(bot);
+			retainedRequestBody = JSON.stringify(providerChatCompletionRequest(settings, activeProviderRequestMessages(bot), tools));
 
 			activeLoopMessages = nextLoopMessages;
 			await ensureProviderPromptWithinBudget(bot, settings, "run-next", new AbortController().signal, []);

@@ -63,6 +63,8 @@ export type ProviderSettings = {
 	baseUrl: string;
 	model: string;
 	compactionMode?: BotCompactionMode;
+	/** Explicit selection shared with avatar prompt fill, which has its own automatic mode. */
+	requestedCompactionMode?: BotCompactionMode;
 	// This request is intentionally separate from reasoningEffort. Legacy
 	// settings leave it absent so the established compaction policy still owns
 	// the default until a configuration resolver supplies an explicit request.
@@ -287,6 +289,7 @@ export function resolveBotProviderSettings(
 			baseUrl: baseUrl.effective,
 			model: model.effective,
 			compactionMode: compactionMode.effective,
+			...(compactionModeInput ? { requestedCompactionMode: compactionModeInput.effective } : {}),
 			...(promptCacheMode.effective !== "off" ? { promptCacheMode: promptCacheMode.effective } : {}),
 			...(providerRouting ? { providerRouting: providerRouting.effective } : {}),
 			...(reasoningEffort ? { reasoningEffort: reasoningEffort.effective } : {}),

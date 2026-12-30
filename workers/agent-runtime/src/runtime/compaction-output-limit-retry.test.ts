@@ -506,7 +506,7 @@ describe('fallback summary model', () => {
 						arguments: JSON.stringify({ [providerCompactionSummaryProperty]: 's'.repeat(3_800) }) },
 				}] } }] });
 			}
-		} });
+		} }, { ...settings, compactionMode: 'structured_output' });
 		installFallback(runtime, 65_536, 16_000);
 
 		await expect(run.prompt_budget()).resolves.toMatchObject({ allowedPromptTokens: 32_000 });

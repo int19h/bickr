@@ -5,6 +5,7 @@ import { worldAvatarSelectedMembersPromptUserContent, type WorldAvatarMemberSele
 import { avatarContentTypeFromBytes, avatarMaxBytes, validateAvatarDataUrl } from '@bickr/shared/avatar-storage';
 import { isOpenRouterProviderBaseUrl } from '@bickr/shared/inference-settings';
 import {
+	effectiveCompactionModeForModel,
 	resolveToolCallPolicyForModel,
 	type RequiredToolCallReasoningShape,
 } from '@bickr/shared/openrouter-model-capabilities';
@@ -19,7 +20,6 @@ import {
 import { InputError } from '@bickr/shared/validation';
 import {
 	appendToolRequirementInstruction,
-	providerCompactionMode,
 	providerSingleStringResponseFormat,
 	providerToolChoiceForMode,
 	settingsUseOpenRouter,
@@ -988,7 +988,14 @@ export function createAvatarProvider(runtime: AvatarProviderRuntime): AvatarProv
 		bot: BotDocument,
 		options: ProviderAvatarDescriptionOptions = {},
 	): Promise<string> {
-		const mode = providerCompactionMode(settings);
+		// The summary mode also supplies explicit overrides for avatar prompt fill.
+		// Avatar descriptions still prefer JSON schema when no mode was selected.
+		const mode = effectiveCompactionModeForModel(
+			settings.model,
+			settingsUseOpenRouter(settings),
+			settings.requestedCompactionMode ?? 'structured_output',
+			settings.providerRouting,
+		);
 		try {
 			return await fetchProviderAvatarDescriptionWithMode(settings, bot, mode, options);
 		} catch (error) {

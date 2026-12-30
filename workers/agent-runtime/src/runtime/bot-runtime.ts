@@ -188,6 +188,7 @@ import {
 	type BotContextBudgetInput,
 	type BotEffectiveTickSettings,
 	type BotContextWindowBreakdown,
+	defaultCompactionMode,
 	defaultReasoningPrefill,
 	defaultTextGenerationTemperature,
 	type BotInferenceSubmissionPurpose,
@@ -1110,7 +1111,7 @@ export function providerFunctionToolsForBot(
 	const tickSettings = effectiveTickSettings(bot.tickSettings);
 	return toolDefinitionsForProviderRound(bot.text, tickSettings.compactionMaxCharacters, {
 		includeNotesTools: notesEnabled(bot.toolSettings),
-		includeMetaCompactionTool: settings?.compactionMode === 'tool_call_cache_friendly',
+		includeMetaCompactionTool: (settings?.compactionMode ?? defaultCompactionMode) === 'tool_call_cache_friendly',
 		includeLogOffTool: tickSettings.allowEarlyLogOff,
 		postingLimits: bot.effectivePostingSettings ?? effectivePostingSettings(undefined, bot.postingSettings),
 	});
@@ -1277,7 +1278,7 @@ export function providerCompactionRequest(
 	messages: ChatMessage[],
 	limits: Pick<ProviderCompactionSummaryLimits, 'minLength' | 'maxLength' | 'maxCompletionTokens'> = defaultProviderCompactionSummaryLimits,
 	providerTools?: ProviderToolDefinition[],
-	mode: ProviderCompactionMode = 'structured_output',
+	mode: ProviderCompactionMode = defaultCompactionMode,
 	reasoning?: ProviderReasoningConfig,
 	sessionId?: string,
 ): ProviderCompactionRequest {
@@ -5322,7 +5323,7 @@ export class BotRuntime {
 		limits: ProviderCompactionValidationLimits &
 			Pick<ProviderCompactionSummaryLimits, 'maxCompletionTokens'> = defaultProviderCompactionSummaryLimits,
 		providerTools?: ProviderToolDefinition[],
-		mode: ProviderCompactionMode = 'structured_output',
+		mode: ProviderCompactionMode = providerCompactionMode(settings),
 		requestSeq = 0,
 		createdAt = new Date().toISOString(),
 		bot?: BotDocument,
@@ -6377,7 +6378,7 @@ export class BotRuntime {
 		const worldPromptFingerprint = await sha256Hex(bot.worldPrompt ?? '');
 		const fingerprint = await promptContextBudgetCacheFingerprint({
 			botId,
-			compactionMode: settings.compactionMode ?? 'structured_output',
+			compactionMode: providerCompactionMode(settings),
 			effectiveModel: settings.model,
 			fixedSystemFingerprint,
 			personaPromptFingerprint,
@@ -6485,7 +6486,7 @@ export class BotRuntime {
 		const cachedCounts = this.contextBudgetCachedCounts(
 			await promptContextBudgetCacheFingerprint({
 				botId: bot.id,
-				compactionMode: settings.compactionMode ?? 'structured_output',
+				compactionMode: providerCompactionMode(settings),
 				effectiveModel: settings.model,
 				fixedSystemFingerprint,
 				personaPromptFingerprint,
@@ -6905,7 +6906,7 @@ export class BotRuntime {
 		body: string,
 		signal: AbortSignal,
 		limits: ProviderCompactionValidationLimits = defaultProviderCompactionSummaryLimits,
-		mode: ProviderCompactionMode = 'structured_output',
+		mode: ProviderCompactionMode = defaultCompactionMode,
 		onDispatch?: () => void,
 	): Promise<
 		Pick<ProviderResponse, 'usage' | 'responseId' | 'responseModel' | 'responseProviderName' | 'rawResponse'> & { content: string }
@@ -8323,7 +8324,7 @@ export class BotRuntime {
 	): ProviderPromptTokenEstimate {
 		const calibration = this.textTokenCalibration(settings.model);
 		const storedMessages = prepareInferenceSubmissionMessages(settings, requestMessages);
-		const baseline = this.latestCompatiblePromptTokenBaseline(settings, storedMessages);
+		const baseline = this.latestCompatiblePromptTokenBaseline(settings, storedMessages, providerTools);
 		if (baseline) {
 			const deltaMessages = storedMessages.slice(baseline.messages.length);
 			const estimatedDeltaTokens = estimateChatMessagesTokens(deltaMessages, calibration);
@@ -8349,6 +8350,7 @@ export class BotRuntime {
 	private latestCompatiblePromptTokenBaseline(
 		settings: LocalizedProviderSettings,
 		requestMessages: ChatMessage[],
+		providerTools: ProviderToolDefinition[],
 	): { messages: ChatMessage[]; promptTokens: number } | null {
 		const retained = this.state.storage.sql.exec<{ id: number; prompt_tokens: number }>(
 			`SELECT a.id, u.prompt_tokens FROM inference_attempts a
@@ -8357,12 +8359,18 @@ export class BotRuntime {
 			 WHERE r.purpose = 'loop' AND u.requested_model = ? AND u.provider_base_url = ? AND u.prompt_tokens > 0
 			 ORDER BY a.id DESC LIMIT 20`, settings.model, settings.baseUrl,
 		).toArray();
+		const toolsJson = JSON.stringify(providerTools);
 		for (const row of retained) {
 			const body = this.agentLogStore().body(row.id);
 			if (!body) continue;
-			const messages = parseChatMessagesJson(JSON.stringify(runtimeRecord(JSON.parse(body)).messages));
+			const request = runtimeRecord(JSON.parse(body));
+			if (JSON.stringify(request.tools ?? []) !== toolsJson) continue;
+			const messages = parseChatMessagesJson(JSON.stringify(request.messages));
 			if (messages && chatMessagesArePrefix(messages, requestMessages)) return { messages, promptTokens: row.prompt_tokens };
 		}
+		// Legacy submissions store only messages. They cannot account for a
+		// newly enabled summary tool or other changes to the tool payload.
+		if (providerTools.length > 0) return null;
 		const rows = this.state.storage.sql
 			.exec<PromptTokenBaselineRow>(
 				`SELECT s.event_seq, s.run_id, s.purpose, s.messages_json, s.model, s.provider_base_url, u.prompt_tokens
@@ -8395,7 +8403,7 @@ export class BotRuntime {
 		settings: Pick<ProviderSettings, 'model' | 'baseUrl'>,
 		rows: readonly LoopMessageRow[],
 		providerTools?: ProviderToolDefinition[],
-		mode: ProviderCompactionMode = 'structured_output',
+		mode: ProviderCompactionMode = defaultCompactionMode,
 		contextWindowTokens?: number,
 		options: {
 			/** How far the ordinary prompt is over its limit. */
@@ -8637,7 +8645,7 @@ export class BotRuntime {
 		requestMessagesBySeq: ReadonlyMap<number, ChatMessage>,
 		calibration: TextTokenCalibration,
 		providerTools?: ProviderToolDefinition[],
-		mode: ProviderCompactionMode = 'structured_output',
+		mode: ProviderCompactionMode = defaultCompactionMode,
 		contextWindowTokens?: number,
 	): boolean {
 		const limits = this.compactionSummaryLimitsForRows(bot, rows, requestMessagesBySeq, calibration, providerTools, mode, contextWindowTokens);
@@ -9142,7 +9150,7 @@ export class BotRuntime {
 		requestMessagesBySeq: ReadonlyMap<number, ChatMessage>,
 		calibration: TextTokenCalibration,
 		providerTools?: ProviderToolDefinition[],
-		mode: ProviderCompactionMode = 'structured_output',
+		mode: ProviderCompactionMode = defaultCompactionMode,
 		contextWindowTokens?: number,
 	): ProviderCompactionSummaryLimits {
 		return providerCompactionSummaryLimitsForChat(
@@ -9160,13 +9168,12 @@ export class BotRuntime {
 			contextWindowTokens === undefined
 				? bot.tickSettings
 				: { ...bot.tickSettings, contextWindowTokens: Math.max(1, Math.floor(contextWindowTokens)) };
-		const budgetBot = { ...bot, tickSettings };
+		// The cutoff reserves space for the summary length and loop reply. Request
+		// format and tool overhead only affect the separate compaction input limit.
 		return providerCompactionSummaryLimitsForChat(
-			budgetBot,
+			{ ...bot, tickSettings },
 			this.hasRuntimeStorage() ? this.providerHistoryMessagesForRows(context, this.activeProviderHistoryLoopMessageRows(), settings) : [],
 			this.textTokenCalibration(settings.model),
-			providerFunctionToolsForBot(budgetBot, { compactionMode: budgetBot.inferenceSettings.compactionMode ?? 'structured_output' }),
-			budgetBot.inferenceSettings.compactionMode ?? 'structured_output',
 		).nextCompactionTokens;
 	}
 
@@ -9176,7 +9183,7 @@ export class BotRuntime {
 		requestMessagesBySeq: ReadonlyMap<number, ChatMessage>,
 		calibration: TextTokenCalibration,
 		providerTools?: ProviderToolDefinition[],
-		mode: ProviderCompactionMode = 'structured_output',
+		mode: ProviderCompactionMode = defaultCompactionMode,
 		contextWindowTokens?: number,
 	): number {
 		const limits = this.compactionSummaryLimitsForRows(bot, rows, requestMessagesBySeq, calibration, providerTools, mode, contextWindowTokens);

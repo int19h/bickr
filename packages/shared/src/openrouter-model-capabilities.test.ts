@@ -5,6 +5,7 @@ import {
 	compactionReasoningPolicyForModel,
 	compactAppliedPrefillPolicy,
 	compactAppliedToolCallPolicy,
+	effectiveCompactionModeForModel,
 	isCompactionReasoningResolution,
 	openRouterFreeModel,
 	openRouterModelCapabilities,
@@ -982,8 +983,8 @@ describe("structured-output provider evidence", () => {
 		expect(openRouterModelPolicy(model, routing)).toMatchObject({
 			structuredOutputs: false,
 			structuredOutputCompaction: false,
-			defaultCompactionMode: "tool_call_cache_friendly",
 		});
+		expect(effectiveCompactionModeForModel(model, true, "structured_output", routing)).toBe("tool_call_cache_friendly");
 	});
 
 	it.each<JsonObject>([
@@ -996,8 +997,9 @@ describe("structured-output provider evidence", () => {
 		expect(openRouterModelPolicy(model, routing)).toMatchObject({
 			structuredOutputs: true,
 			structuredOutputCompaction: true,
-			defaultCompactionMode: "structured_output",
 		});
+		expect(effectiveCompactionModeForModel(model, true, undefined, routing)).toBe("tool_call_cache_friendly");
+		expect(effectiveCompactionModeForModel(model, true, "structured_output", routing)).toBe("structured_output");
 	});
 
 	it("preserves the generated model observation and other DeepSeek models", () => {
