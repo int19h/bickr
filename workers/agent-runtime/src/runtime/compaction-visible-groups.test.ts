@@ -122,7 +122,7 @@ describe('visible compaction groups', () => {
 			});
 			const runtime = makeRuntime(storage);
 			await expect(runtime.compactLoopMessageRows(testResultContext, bot(), settings, 'next', new AbortController().signal, store.activeLoopMessageRows(), 'auto',
-				{ compactionOverBudgetFallback: true }, undefined, undefined, { remaining: true }))
+				{ compactionOverBudgetFallback: true }, undefined, undefined, { remaining: 3 }))
 				.rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
 			expect(requests.map(request => request.max_completion_tokens)).toEqual([1_512, contextWindowTokensMin / 2]);
 			expect(requests[1]!.messages).toEqual(requests[0]!.messages);
@@ -163,7 +163,7 @@ describe('visible compaction groups', () => {
 				return { content: 'Unsupported summary.', compactionReasoning: { selection: { kind: 'none' } } };
 			});
 			expect(await runtime.compactLoopMessageRows(testResultContext, bot(), settings, 'run', new AbortController().signal, store.activeLoopMessageRows(), 'auto',
-				{}, undefined, undefined, { remaining: true })).toEqual([]);
+				{}, undefined, undefined, { remaining: 3 })).toEqual([]);
 			expect(requests).toHaveLength(1);
 			expect(store.activeLoopMessageRows()).toHaveLength(1);
 			expect(store.activeLoopMessageRows()[0]!.origin).toBe('provider_response');

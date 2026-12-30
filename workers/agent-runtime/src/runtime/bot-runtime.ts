@@ -2034,8 +2034,9 @@ function sameCompactionHistory(previous: readonly LoopMessageRow[], current: rea
 // Count discarded provider results across all batches in one operation.
 const maxInvalidatedCompactionRequests = 3;
 type CompactionOperationBudget = { startedRequests: number; invalidatedRequests: number };
-type CompactionEnlargementAllowance = { remaining: boolean };
-const staleEnlargementPlan = Symbol('stale compaction enlargement plan');
+// Allow as many enlargements as there are compactions in one admission check.
+const maxCompactionEnlargements = providerPromptCompactionMaxAttempts;
+type CompactionEnlargementAllowance = { remaining: number };
 function compactionOperationBudget(): CompactionOperationBudget {
 	return { startedRequests: 0, invalidatedRequests: 0 };
 }
@@ -3218,7 +3219,7 @@ export class BotRuntime {
 		startDelayMs = 0,
 	): Promise<TickRunResult> {
 		const { bot, providerSettings, runId, abortController, mode, setupMode } = admitted;
-		const enlargement: CompactionEnlargementAllowance = { remaining: true };
+		const enlargement: CompactionEnlargementAllowance = { remaining: maxCompactionEnlargements };
 		const beforeDispatch = () => this.throwIfStopped(runId, abortController.signal);
 		const { BICKR_D1: db, BICKR_KV: kv } = this.runDataBindings(beforeDispatch, abortController.signal);
 		let finalizationContext = await buildResultRenderContext(db, bot, []);
@@ -5281,7 +5282,6 @@ export class BotRuntime {
 		initialReasoning?: CompactionAttemptReasoningState,
 		requestContextWindowTokens?: number,
 		legacyCost?: LegacyHistoryCost,
-		enlargedDispatch?: { checkHistory: () => void; spend: () => void },
 	): Promise<
 		Pick<ProviderResponse, 'usage' | 'responseId' | 'responseModel' | 'responseProviderName' | 'requestBody' | 'rawResponse' | 'inferenceAttribution' | 'inferenceAttemptId'> & {
 			compactionReasoning: CompactionAttemptReasoningState;
@@ -5341,19 +5341,13 @@ export class BotRuntime {
 				sessionId,
 			);
 			const body = stringifyProviderRequest(request);
-			enlargedDispatch?.checkHistory();
 			const requestId = this.agentLogStore().begin({ runId, eventSeq: requestSeq, purpose: 'compaction', sessionId: compactionSessionScope.getStore()?.id, createdAt });
 			const attemptId = this.agentLogStore().startAttempt(requestId, body);
 			const inferenceAttribution = bot ? this.recordInferenceAttribution(request, bot, runId, requestSeq, requestContextWindowTokens) : undefined;
 			try {
 				if (legacyCost) { legacyCost.providerCalls += 1; legacyCost.usageMissingCalls += 1; }
-				const progress = this.providerProgressCallback(runId);
 				const response = await this.fetchProviderCompactionResponse(
-					requestSettings, endpoint, body, signal, limits, mode, enlargedDispatch ? () => {
-						progress?.();
-						enlargedDispatch?.spend();
-						enlargedDispatch = undefined;
-					} : progress,
+					requestSettings, endpoint, body, signal, limits, mode, this.providerProgressCallback(runId),
 				);
 				this.agentLogStore().recordAttribution(attemptId, inferenceAttribution);
 				if (response.usage && legacyCost) {
@@ -8464,7 +8458,7 @@ export class BotRuntime {
 	): Promise<LoopMessageRow[]> {
 		const deferred = new Set<number>();
 		const operation = compactionOperationBudget();
-		const enlargement = mode === 'manual' && !legacyCost ? { remaining: true } : undefined;
+		const enlargement = mode === 'manual' && !legacyCost ? { remaining: maxCompactionEnlargements } : undefined;
 		const retired: LoopMessageRow[] = [];
 		let remaining = rows;
 		let batchIndex = 0;
@@ -8579,7 +8573,7 @@ export class BotRuntime {
 		let repairs: CompactionResultRow[];
 		let outputLimitShrinkAttempts = 0;
 		// Keep the larger limit tied to the input that reached the limit.
-		let largerOutput: { input: unknown; maxCompletionTokens: number } | null = null;
+		let largerOutput: { input: unknown; maxCompletionTokens: number } | 'spent' | undefined;
 		let stalePlans = 0;
 		let successfulInput: unknown;
 		const calibration = this.textTokenCalibration(settings.model);
@@ -8656,10 +8650,10 @@ export class BotRuntime {
 			const compactionResponseFormat = providerCompactionResponseFormat(settings.text, baseLimits.maxLength, compactionMode);
 			const overBudgetFallback = metrics.compactionOverBudgetFallback === true;
 			const input = { messages: compactionMessages, tools: compactionTools, responseFormat: compactionResponseFormat };
-			const enlargedCompletionTokens = largerOutput && sameCompactionInput(largerOutput.input, input)
+			const enlargedCompletionTokens = largerOutput && largerOutput !== 'spent' && sameCompactionInput(largerOutput.input, input)
 				? largerOutput.maxCompletionTokens
 				: undefined;
-			if (enlargedCompletionTokens === undefined) largerOutput = null;
+			if (largerOutput && enlargedCompletionTokens === undefined) largerOutput = 'spent';
 			const firstMaxCompletionTokens = overBudgetFallback
 				? providerCompactionRequiredCompletionTokens(baseLimits)
 				: providerCompactionMaxCompletionTokensForRequest(
@@ -8727,22 +8721,12 @@ export class BotRuntime {
 								compactionReasoning,
 								requestContextWindowTokens,
 								legacyCost,
-								enlargedCompletionTokens !== undefined && enlargement ? {
-									checkHistory: () => {
-										if (!sameCompactionHistory(active, this.activeLoopMessageRows())) throw staleEnlargementPlan;
-									},
-									spend: () => { enlargement.remaining = false; },
-								} : undefined,
 							)
 						: {
 								compactionReasoning,
 								content: deterministicCompactionSummary('', recentActivity),
 							};
 				} catch (error) {
-					if (error === staleEnlargementPlan) {
-						if (++stalePlans >= maxStaleCompactionPlans) throw historyChanged();
-						continue;
-					}
 					if (isProviderCompactionOutputLimitFailure(error)) {
 						const reducedRows = reducedCompactionRowsAfterOutputLimit(providerRowEstimates);
 						if (reducedRows.length > 0 && reducedRows.length < providerRows.length) {
@@ -8750,7 +8734,7 @@ export class BotRuntime {
 							candidates = reducedRows;
 							continue;
 						}
-						if (!largerOutput && enlargement?.remaining) {
+						if (!largerOutput && enlargement && enlargement.remaining > 0) {
 							// Measure the initial wire request, including compatibility prefill.
 							const request = providerCompactionRequest(settings, compactionMessages, compactionLimits, compactionTools,
 								compactionMode, providerCompactionReasoningForSelection(compactionReasoning.selection));
@@ -8763,6 +8747,7 @@ export class BotRuntime {
 								request.response_format,
 							);
 							if (largerMaxCompletionTokens > compactionLimits.maxCompletionTokens) {
+								enlargement.remaining -= 1;
 								largerOutput = { input, maxCompletionTokens: largerMaxCompletionTokens };
 								continue;
 							}

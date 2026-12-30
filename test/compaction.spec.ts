@@ -1682,11 +1682,11 @@ describe("Compaction", () => {
 					settings: Record<string, unknown>,
 					runId: string,
 					signal: AbortSignal,
-					enlargement: { remaining: boolean },
+					enlargement: { remaining: number },
 				) => Promise<void>;
 			}).compactIfNeeded.bind(runtime);
 
-			const enlargement = { remaining: true };
+			const enlargement = { remaining: 3 };
 			await compactIfNeeded(bot, { text: englishInstructions }, "run-threshold", new AbortController().signal, enlargement);
 			expect(compactLoopMessageRows).not.toHaveBeenCalled();
 

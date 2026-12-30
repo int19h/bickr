@@ -108,8 +108,8 @@ function harness({ neededTokens, reasoningTokens = 0, summaryLength = 9_000, nat
 	const batches = (mode: 'manual' | 'auto', selectedSettings = requestSettings, ...rest: unknown[]) =>
 		runtime.compactLoopMessageRowsInBatches(testResultContext, participant(), selectedSettings, 'next', signal, store.activeLoopMessageRows(), mode, {}, ...rest);
 	const run = {
-		threshold: (allowance = { remaining: true }) => runtime.compactIfNeeded(participant(), requestSettings, 'next', signal, allowance),
-		prompt_budget: (allowance = { remaining: true }) => runtime.ensureProviderPromptWithinBudget(participant(), requestSettings, 'next', signal, [], allowance),
+		threshold: (allowance = { remaining: 3 }) => runtime.compactIfNeeded(participant(), requestSettings, 'next', signal, allowance),
+		prompt_budget: (allowance = { remaining: 3 }) => runtime.ensureProviderPromptWithinBudget(participant(), requestSettings, 'next', signal, [], allowance),
 		manual: (selectedSettings = requestSettings) => batches('manual', selectedSettings),
 		legacy_forced: () => batches('auto', requestSettings, cost),
 	};
@@ -234,7 +234,7 @@ describe('compaction enlargement lifecycle', () => {
 		const seqs = [1, 2, 3, 4].map(turn => reply(`Turn ${turn}. ${'x'.repeat(12_000)}`));
 		const { requests, runtime, signal, limits } = harness({ neededTokens: 9_000, summaryLength: 2_000 });
 		await runtime.compactLoopMessageRows(testResultContext, participant(), settings, 'next', signal, store.activeLoopMessageRows(), 'auto',
-			{ compactionOverBudgetFallback: true }, undefined, undefined, { remaining: true });
+			{ compactionOverBudgetFallback: true }, undefined, undefined, { remaining: 3 });
 		const turns = requests.map(request => request.messages.filter(message => message.content?.startsWith('Turn ')).length);
 		expect(turns).toEqual([4, 2, 1, 1]);
 		expect(limits()).toEqual([configuredSummaryLimit, configuredSummaryLimit, configuredSummaryLimit, contextWindowTokens / 2]);
@@ -250,53 +250,54 @@ describe('compaction enlargement lifecycle', () => {
 		for (const seq of seqs) expect(compactedBy(seq)).not.toBeNull();
 	});
 
-	it.each(['prompt_budget', 'threshold'] as const)('shares one visit allowance with later %s compaction', async path => {
+	it.each(['prompt_budget', 'threshold'] as const)('shares three enlargements and stops at the fourth %s compaction', async path => {
 		stuckHistory();
 		const { run, limits } = harness({ neededTokens: 9_000 });
-		const visit = { remaining: true };
+		const visit = { remaining: 3 };
 		await run.prompt_budget(visit);
+		for (const earlierPath of ['prompt_budget', 'threshold'] as const) {
+			const seq = reply(`${earlierPath} ` + 'x'.repeat(77_000));
+			await run[earlierPath](visit);
+			expect(compactedBy(seq)).not.toBeNull();
+		}
 		const later = reply('later turn '.repeat(7_000));
 		await expect(run[path](visit)).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
-		expect(limits()).toEqual([configuredSummaryLimit, contextWindowTokens / 2, configuredSummaryLimit]);
+		expect(limits()).toEqual([
+			configuredSummaryLimit, contextWindowTokens / 2,
+			configuredSummaryLimit, contextWindowTokens / 2,
+			configuredSummaryLimit, contextWindowTokens / 2,
+			configuredSummaryLimit,
+		]);
+		expect(visit.remaining).toBe(0);
 		expect(compactedBy(later)).toBeNull();
 		await run.prompt_budget();
-		expect(limits().slice(3)).toEqual([configuredSummaryLimit, contextWindowTokens / 2]);
+		expect(limits().slice(7)).toEqual([configuredSummaryLimit, contextWindowTokens / 2]);
 		expect(compactedBy(later)).not.toBeNull();
 	});
 
-	it('shares one manual allowance across batches and keeps the first committed summary', async () => {
-		const first = reply('first turn '.repeat(8_000));
-		const second = reply('second turn '.repeat(8_000));
+	it('allows three manual enlargements and keeps the committed summaries when the fourth batch fails', async () => {
+		const seqs = [1, 2, 3, 4].map(turn => reply(`turn ${turn} ` + 'x'.repeat(88_000)));
 		const { run, limits } = harness({ neededTokens: 9_000 });
 		await expect(run.manual()).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
-		expect(limits()).toEqual([configuredSummaryLimit, contextWindowTokens / 2, configuredSummaryLimit]);
-		expect(compactedBy(first)).not.toBeNull();
-		expect(compactedBy(second)).toBeNull();
+		expect(limits()).toEqual([
+			configuredSummaryLimit, contextWindowTokens / 2,
+			configuredSummaryLimit, contextWindowTokens / 2,
+			configuredSummaryLimit, contextWindowTokens / 2,
+			configuredSummaryLimit,
+		]);
+		expect(seqs.map(seq => compactedBy(seq) !== null)).toEqual([true, true, true, false]);
 		expect(sessions()).toEqual([expect.objectContaining({ outcome: expect.objectContaining({ kind: 'partial' }) })]);
 	});
 
-	it('replans changed history at the ordinary limit before spending an allowance', async () => {
-		const [summary, turn] = stuckHistory();
-		const { run, runtime, limits } = harness({ neededTokens: 9_000 });
-		runtime.renewProgressLease.mockImplementation(async () => {
-			const pending = storage.sql.exec<{ payload_json: string }>("SELECT payload_json FROM events WHERE type = 'compaction' LIMIT 1").toArray()[0];
-			if (pending && JSON.parse(pending.payload_json).compactionMaxCompletionTokens === contextWindowTokens / 2 &&
-				!store.loopMessageRow(summary!)?.deleted_at) store.softDeleteLoopMessage(summary!);
-		});
-		await run.prompt_budget();
-		expect(limits()).toEqual([configuredSummaryLimit, configuredSummaryLimit, contextWindowTokens / 2]);
-		expect(loggedLimits()).toEqual(limits());
-		expect(compactedBy(summary!)).toBeNull();
-		expect(compactedBy(turn!)).not.toBeNull();
-	});
-
-	it('charges a larger request whose reply becomes stale and replans at the ordinary limit', async () => {
+	it('charges one enlargement when its reply becomes stale and replans at the ordinary limit', async () => {
 		const [summary, turn] = stuckHistory();
 		const { run, limits } = harness({ neededTokens: 9_000, onRequest: request => {
 			if (request === 2) store.softDeleteLoopMessage(summary!);
 		} });
-		await expect(run.prompt_budget()).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
+		const allowance = { remaining: 3 };
+		await expect(run.prompt_budget(allowance)).rejects.toMatchObject({ originalError: { kind: 'provider_compaction_output_limit' } });
 		expect(limits()).toEqual([configuredSummaryLimit, contextWindowTokens / 2, configuredSummaryLimit]);
+		expect(allowance.remaining).toBe(2);
 		expect(compactedBy(turn!)).toBeNull();
 	});
 
@@ -306,10 +307,10 @@ describe('compaction enlargement lifecycle', () => {
 		runtime.renewProgressLease.mockImplementation(async () => {
 			if (limits().length === 1) controller.abort();
 		});
-		const allowance = { remaining: true };
+		const allowance = { remaining: 3 };
 		await expect(run.prompt_budget(allowance)).rejects.toThrow();
 		expect(limits()).toEqual([configuredSummaryLimit]);
-		expect(allowance.remaining).toBe(true);
+		expect(allowance.remaining).toBe(2);
 		for (const seq of seqs) expect(compactedBy(seq)).toBeNull();
 	});
 
@@ -335,14 +336,14 @@ describe('compaction enlargement lifecycle', () => {
 		const { run, limits } = harness({ neededTokens: 9_000, onRequest: request => {
 			if (request > 1) return new Promise<Response>(() => {});
 		} });
-		const allowance = { remaining: true };
+		const allowance = { remaining: 3 };
 		const pending = run.prompt_budget(allowance).catch((error: unknown) => error);
 		await vi.waitFor(() => expect(limits()).toHaveLength(2));
 		await vi.runAllTimersAsync();
 		const error: unknown = await pending;
 		expect(runtimeErrorCause(error)).toMatchObject({ kind: 'provider_compaction_request', cause: { kind: 'provider_request_timeout' } });
 		expect(lastCompactionEvent().error).not.toContain('Reset loop');
-		expect(allowance.remaining).toBe(false);
+		expect(allowance.remaining).toBe(2);
 		expect(runFailurePause(error)).toBeNull();
 		for (const seq of seqs) expect(compactedBy(seq)).toBeNull();
 	});
