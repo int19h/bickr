@@ -420,6 +420,7 @@ import {
 	PromptContextCompactionLimitError,
 	CompactionHistoryChangedError,
 	CompactionSummaryMissingError,
+	RepeatedCompactionSummaryError,
 	PersistentCompactionReductionFailureError,
 	TickAdmissionReadRefusedError,
 	TickStoppedError,
@@ -654,6 +655,7 @@ const {
 });
 
 const {
+	providerCompactionReductionCheck,
 	providerCompactionSummaryFromResponseMessage,
 	providerSingleStringResponseFromMessage,
 	providerTranslationFromToolMessage,
@@ -1418,7 +1420,7 @@ function estimatedPromptContextTokens(
 	);
 }
 
-function estimatedMinimumCompactedPromptTokens(parts: ContextBudgetPromptParts, calibration: TextTokenCalibration): number {
+function estimatedMinimumCompactedPromptTokens(parts: ContextBudgetPromptParts, calibration: TextTokenCalibration, memory = 'x'): number {
 	return (
 		estimateChatMessagesTokens(
 			providerMessagesWithPrefillCompatibility(parts.text,
@@ -1426,7 +1428,7 @@ function estimatedMinimumCompactedPromptTokens(parts: ContextBudgetPromptParts, 
 				providerMessagesWithReasoningPrefill(
 					[
 						{ role: 'system', content: parts.fullSystemMessage },
-						{ role: 'assistant', content: 'x' },
+						{ role: 'assistant', content: memory },
 					],
 					parts.reasoningPrefill,
 				),
@@ -2038,6 +2040,27 @@ function sameCompactionHistory(previous: readonly LoopMessageRow[], current: rea
 	});
 }
 
+function normalizeCompactionMemory(content: string): string {
+	return content.trim().replace(/\s+/g, ' ');
+}
+
+function selectedCompactionMemories(rows: readonly LoopMessageRow[], messages: ReadonlyMap<number, ChatMessage>, visibleCount = messages.size) {
+	const bySeq = new Map<number, string>();
+	for (const row of rows) {
+		if (row.origin !== 'compaction' && row.origin !== 'legacy_migration') continue;
+		const message = messages.get(row.seq);
+		if (message?.role === 'assistant' && message.content?.trim()) bySeq.set(row.seq, message.content);
+	}
+	if (bySeq.size === 0 || visibleCount <= bySeq.size) return;
+	const contents = [...bySeq.values()];
+	const comparisons = new Set([...contents, contents.join('\n\n')].map(normalizeCompactionMemory));
+	return { bySeq, contents, repeats: (answer: string) => comparisons.has(normalizeCompactionMemory(answer)) };
+}
+
+function reviewFullCompactionAnswer(memories: ReturnType<typeof selectedCompactionMemories>): CompactionReview | undefined {
+	if (memories) return { answer: content => memories.repeats(content) ? { kind: 'repeated' } : { kind: 'complete', content } };
+}
+
 // Count discarded provider results across all batches in one operation.
 const maxInvalidatedCompactionRequests = 3;
 type CompactionOperationBudget = { startedRequests: number; invalidatedRequests: number };
@@ -2061,15 +2084,22 @@ type CompactionResponse = Pick<ProviderResponse, 'usage' | 'responseId' | 'respo
 	compactionReasoning: CompactionAttemptReasoningState;
 	content: string;
 };
-type CompactionDispatch = { onDispatch: () => void } | { tryFallback: (failure: unknown) => Promise<CompactionResponse | undefined> };
+type CompactionAnswer = { kind: 'complete'; content: string } | { kind: 'repeated' } | { kind: 'join_rejected'; overCap: boolean };
+type CompactionProviderResult = CompactionResponse & CompactionAnswer & { writer: 'normal' | 'fallback' };
+type CompactionDispatch = { onDispatch: () => void } | { tryFallback: (failure: unknown) => Promise<CompactionProviderResult | undefined> };
+type CompactionReview = {
+	answer: (content: string) => CompactionAnswer;
+	// Recovery consumes one provider dispatch, including when the response fails validation.
+	onRecoveryDispatch?: () => void;
+};
 
 type CompactionInputBoundary = { seenThroughSeq: number };
 function compactionOperationBudget(): CompactionOperationBudget {
 	return { startedRequests: 0, invalidatedRequests: 0 };
 }
 const maxStaleCompactionPlans = 8;
-type VisitEndCompactionPolicy = { kind: 'visit_end'; history: readonly LoopMessageRow[] };
-type CompactionSessionContext = { id: string; policy?: VisitEndCompactionPolicy };
+type VisitEndCompactionPolicy = { kind: 'visit_end'; history: readonly LoopMessageRow[]; deadline?: number };
+type CompactionSessionContext = { id: string; policy?: VisitEndCompactionPolicy; acceptedRepeat?: true };
 const visitEndCompactionTimeoutMs = 120_000;
 type RuntimeCompactionSelection = {
 	rows: LoopMessageRow[];
@@ -5327,10 +5357,11 @@ export class BotRuntime {
 		legacyCost?: LegacyHistoryCost,
 		calibration: TextTokenCalibration = { tokensPerCharacter: fallbackTokensPerCharacter, sampleCount: 0 },
 		dispatch?: CompactionDispatch,
-	): Promise<CompactionResponse> {
+		review?: CompactionReview,
+	): Promise<CompactionProviderResult> {
 		const quoted = dispatch && 'onDispatch' in dispatch;
+		const recoveryDispatch = review?.onRecoveryDispatch;
 		const visitEnd = compactionSessionScope.getStore()?.policy;
-		let deadline = Infinity;
 		const timeoutError = () => new ProviderRequestTimeoutError(visitEndCompactionTimeoutMs);
 		const sessionId = quoted ? undefined : await providerRequestSessionId('compaction', messages, bot ? providerBotSessionId(bot.id) : undefined);
 		const endpoint = providerChatCompletionsUrl(settings.baseUrl);
@@ -5352,7 +5383,7 @@ export class BotRuntime {
 			}
 			let retryEvent: BotRuntimeEvent | undefined;
 			if (attemptState.retry) {
-				if (Date.now() + attemptState.retry.delayMs >= deadline) throw timeoutError();
+				if (Date.now() + attemptState.retry.delayMs >= (visitEnd?.deadline ?? Infinity)) throw timeoutError();
 				const retryReason = compactionAttemptRetryReasonEvent(attemptState.retry.reason);
 				retryEvent = this.appendEvent(runId, 'provider_retry', {
 					attempt: attemptState.retry.attempt,
@@ -5407,20 +5438,23 @@ export class BotRuntime {
 				return { requestId, attemptId, attemptSeq, attemptCreatedAt, inferenceAttribution };
 			};
 			if (visitEnd && !sameCompactionHistory(visitEnd.history, this.activeLoopMessageRows())) throw new CompactionHistoryChangedError();
-			if (Date.now() >= deadline) throw timeoutError();
-			let recorded = quoted ? undefined : recordAttempt();
+			if (Date.now() >= (visitEnd?.deadline ?? Infinity)) throw timeoutError();
+			let recorded = quoted || recoveryDispatch ? undefined : recordAttempt();
 			try {
-				if (legacyCost) { legacyCost.providerCalls += 1; legacyCost.usageMissingCalls += 1; }
+				if (legacyCost && !recoveryDispatch) { legacyCost.providerCalls += 1; legacyCost.usageMissingCalls += 1; }
 				const fetchSummary = (requestSignal: AbortSignal) => this.fetchProviderCompactionResponse(
 					requestSettings, endpoint, body, requestSignal, limits, mode, () => {
 						if (quoted) dispatch.onDispatch();
+						if (recoveryDispatch) {
+							recoveryDispatch();
+							if (legacyCost) { legacyCost.providerCalls += 1; legacyCost.usageMissingCalls += 1; }
+						}
 						recorded ??= recordAttempt();
 						this.providerProgressCallback(runId)?.();
 					},
 				);
-				if (visitEnd && deadline === Infinity) deadline = Date.now() + visitEndCompactionTimeoutMs;
 				const response = visitEnd
-					? await withAbortableTimeout(signal, deadline - Date.now(), timeoutError, fetchSummary)
+					? await withAbortableTimeout(signal, (visitEnd.deadline ??= Date.now() + visitEndCompactionTimeoutMs) - Date.now(), timeoutError, fetchSummary)
 					: await fetchSummary(signal);
 				const { requestId, attemptId, attemptSeq, attemptCreatedAt, inferenceAttribution } = recorded!;
 				this.agentLogStore().recordAttribution(attemptId, inferenceAttribution);
@@ -5443,9 +5477,17 @@ export class BotRuntime {
 						usage: response.usage,
 					});
 				}
+				const answer: CompactionAnswer = review?.answer(response.content) ?? { kind: 'complete', content: response.content };
+				const providerBody = response.rawResponse ?? JSON.stringify({ content: response.content });
 				const publishResponse = () => this.runStorageTransactionSync(() => {
-					this.agentLogStore().settle(attemptId, { kind: 'success', response: response.rawResponse ?? JSON.stringify({ content: response.content }) }, response.responseModel);
-					this.agentLogStore().finish(requestId, 'succeeded');
+					const outcome = answer.kind === 'complete' ? { kind: 'success' as const, response: providerBody } : {
+						...(answer.kind === 'repeated' ? agentLogFailure(new RepeatedCompactionSummaryError()) : {
+							kind: 'validation' as const, issue: 'non_reducing_compaction', message: 'The combined summary did not fit.',
+						}),
+						rejectedResponse: { kind: 'body' as const, text: providerBody, truncated: false },
+					};
+					this.agentLogStore().settle(attemptId, outcome, response.responseModel);
+					this.agentLogStore().finish(requestId, answer.kind === 'complete' ? 'succeeded' : 'failed');
 				});
 				if (response.usage) {
 					await this.recordProviderUsage({
@@ -5463,9 +5505,10 @@ export class BotRuntime {
 				} else {
 					publishResponse();
 				}
-				plan = plan.transition({ kind: 'success' });
 				return {
 					...response,
+					...answer,
+					writer: quoted ? 'fallback' : 'normal',
 					compactionReasoning: attemptState.reasoning,
 					inferenceAttemptId: attemptId,
 					requestBody: body,
@@ -5515,6 +5558,7 @@ export class BotRuntime {
 					// an output-limited batch before sending a smaller request.
 					throw error;
 				}
+				if (recoveryDispatch) throw error;
 				if (visitEnd && !sameCompactionHistory(visitEnd.history, this.activeLoopMessageRows())) throw new CompactionHistoryChangedError();
 				const input: CompactionAttemptTransitionInput = visitEnd ? {
 					kind: 'transport_error', cause: runtimeErrorCause(error),
@@ -8721,11 +8765,12 @@ export class BotRuntime {
 		const store = this.agentLogStore();
 		const trigger: AgentLogCompactionTrigger = { kind: legacyCost ? 'legacy_forced' : mode === 'manual' ? 'manual' : metrics.allowedPromptTokens !== undefined ? 'admission' : 'visit' };
 		const sessionId = store.startSession(runId, trigger);
-		return compactionSessionScope.run({ id: sessionId, policy }, async () => {
+		const session: CompactionSessionContext = { id: sessionId, policy };
+		return compactionSessionScope.run(session, async () => {
 			try {
 				const result = await this.compactLoopMessageRowsForSession(context, bot, settings, runId, signal, compacted, mode, metrics, legacyCost, operation, enlargement);
 				const summary = this.state.storage.sql.exec<{ seq: number }>("SELECT seq FROM loop_messages WHERE session_id = ? AND origin = 'compaction' ORDER BY seq DESC LIMIT 1", sessionId).toArray()[0];
-				if (summary) store.settleSession(sessionId, { kind: 'succeeded', summarySeq: summary.seq });
+				if (summary) store.settleSession(sessionId, { kind: 'succeeded', summarySeq: summary.seq, ...(session.acceptedRepeat && { acceptedRepeat: true }) });
 				else if (result.length) throw new CompactionSummaryMissingError();
 				else store.settleSession(sessionId, { kind: 'skipped' });
 				return result;
@@ -8764,13 +8809,19 @@ export class BotRuntime {
 
 	private prepareCompactionFallback(context: ResultRenderContext, bot: RuntimeBotDocument, target: CompactionFallbackTarget,
 		groups: LoopMessageRow[][], active: LoopMessageRow[], keptRows: LoopMessageRow[], replacedContextCharacters: number,
+		omittedMemories?: ReadonlyMap<number, string>,
 	) {
 		const { settings, reasoning, contextWindowTokens, maxOutputTokens } = target;
 		const calibration = this.textTokenCalibration(settings.model);
 		const origins = legacyResultTools(active);
 		const kept = new Set(keptRows.map(row => row.seq));
+		const bySeq = new Map<number, ChatMessage>();
 		const rendered = groups.filter(group => kept.has(group[0]!.seq))
-			.map(group => group.map(row => this.renderLoopMessageRow(context, row, origins.get(row.seq))));
+			.map(group => group.filter(row => !omittedMemories?.has(row.seq)).map(row => {
+				const message = this.renderLoopMessageRow(context, row, origins.get(row.seq));
+				bySeq.set(row.seq, message);
+				return message;
+			}));
 		const history = quotedCompactionHistory(settings.text, rendered);
 		if (!history.length) return;
 		const base = providerCompactionSummaryLimitsForChat(bot, history, calibration, [], 'tool_call', contextWindowTokens);
@@ -8782,7 +8833,9 @@ export class BotRuntime {
 		const inputTokens = estimateChatMessagesTokens(wire.messages, calibration) +
 			estimateTextTokensWithCalibration(JSON.stringify(wire.tools ?? []), calibration);
 		// A split could spend admission attempts before the normal model can recover.
-		if (inputTokens <= contextWindowTokens - maxOutputTokens - 512) return { limits, tools, messages, calibration, inputTokens };
+		if (inputTokens <= contextWindowTokens - maxOutputTokens - 512) {
+			return { limits, tools, messages, calibration, inputTokens, memories: selectedCompactionMemories(keptRows, bySeq, history.length) };
+		}
 	}
 
 	private async compactLoopMessageRowsForSession(
@@ -8813,6 +8866,10 @@ export class BotRuntime {
 		// Keep the larger limit tied to the input that reached the limit.
 		let largerOutput: { input: unknown; maxCompletionTokens: number } | 'spent' | undefined;
 		let stalePlans = 0;
+		// Keep the two recovery sends spent if the selected history needs a replan.
+		let activityRecoverySent = false;
+		let mergeRecoverySent = false;
+		let acceptedRepeat = false;
 		let successfulInput: unknown;
 		const calibration = this.textTokenCalibration(settings.model);
 		const configuredContextWindowTokens = effectiveTickSettings(bot.tickSettings).contextWindowTokens;
@@ -8857,7 +8914,8 @@ export class BotRuntime {
 			providerRowEstimates = planHistory.estimates;
 			const messagesOf = (messagesBySeq: ReadonlyMap<number, ChatMessage>) => providerRows.flatMap(row => messagesBySeq.get(row.seq) ?? []);
 			const contextMessages = messagesOf(planHistory.contextMessagesBySeq);
-			requestHistory = metrics.compactionOmitsServerToolItems ? messagesOf(withoutServerToolItems(planHistory.contextMessagesBySeq)) : contextMessages;
+			const requestBySeq = metrics.compactionOmitsServerToolItems ? withoutServerToolItems(planHistory.contextMessagesBySeq) : planHistory.contextMessagesBySeq;
+			requestHistory = messagesOf(requestBySeq);
 			// The plan can hold back a group that later rows depend on. If only the
 			// summaries remain, let the caller choose other rows.
 			const onlySummariesRemain = providerRows.length < candidates.length && holdsOnlySummaries(loopMessageCompactionGroups(providerRowEstimates));
@@ -8872,6 +8930,7 @@ export class BotRuntime {
 				? await (enlargement.fallback ??= this.resolveCompactionFallback(bot, settings)) : { kind: 'off' as const };
 			const target = fallback.kind === 'ready' ? fallback.target : undefined;
 			const replacedContextCharacters = chatMessagesCharacterCount(contextMessages);
+			const ordinaryMemories = selectedCompactionMemories(providerRows, requestBySeq);
 			const fallbackPlan = target ? this.prepareCompactionFallback(context, bot, target, groups, active, providerRows, replacedContextCharacters) : undefined;
 			if (!sameCompactionHistory(active, this.activeLoopMessageRows())) {
 				if (visitEnd || ++stalePlans >= maxStaleCompactionPlans) throw historyChanged();
@@ -8945,6 +9004,7 @@ export class BotRuntime {
 			};
 			if (!response || !sameCompactionInput(successfulInput, input)) {
 				discardResponse();
+				acceptedRepeat = false;
 				if (!summaryEvent) {
 					summaryEvent = this.appendEvent(runId, 'compaction', {
 						...compactionEventPayload,
@@ -8960,8 +9020,8 @@ export class BotRuntime {
 
 				const { seq, createdAt } = summaryEvent;
 				const eventPayload = compactionEventPayload;
-				const tryFallback = async (failure: unknown) => {
-					if (fallback.kind !== 'ready' || !target || !fallbackPlan || !enlargement) return;
+				const tryFallback = async (failure: unknown, requestPlan = fallbackPlan, review = reviewFullCompactionAnswer(requestPlan?.memories)) => {
+					if (fallback.kind !== 'ready' || !target || !requestPlan || !enlargement) return;
 					const sendsBefore = enlargement.fallbackBudget?.sends ?? 0;
 					const onDispatch = () => {
 						if (!sameCompactionHistory(active, this.activeLoopMessageRows())) throw new CompactionHistoryChangedError();
@@ -8970,14 +9030,16 @@ export class BotRuntime {
 						(enlargement.fallbackBudget ??= { firstAt: now, sends: 0 }).sends += 1;
 					};
 					try {
-						const winner = await this.callProviderForCompaction(target.settings, fallbackPlan.messages, runId, signal, fallbackPlan.limits,
-							fallbackPlan.tools, 'tool_call', seq, createdAt, bot, target.reasoning,
-							target.contextWindowTokens, undefined, fallbackPlan.calibration, { onDispatch });
-						compactionLimits = fallbackPlan.limits;
-						Object.assign(eventPayload, {
-							...compactionLimitEventFields(compactionLimits, fallbackPlan.inputTokens), compactionMode: 'tool_call',
-							compactionMaxCompletionTokens: winner.requestBody ? JSON.parse(winner.requestBody).max_completion_tokens : compactionLimits.maxCompletionTokens,
-						});
+						const winner = await this.callProviderForCompaction(target.settings, requestPlan.messages, runId, signal, requestPlan.limits,
+							requestPlan.tools, 'tool_call', seq, createdAt, bot, target.reasoning,
+							target.contextWindowTokens, undefined, requestPlan.calibration, { onDispatch }, review);
+						if (!review?.onRecoveryDispatch || winner.kind === 'complete') {
+							compactionLimits = requestPlan.limits;
+							Object.assign(eventPayload, {
+								...compactionLimitEventFields(compactionLimits, requestPlan.inputTokens), compactionMode: 'tool_call',
+								compactionMaxCompletionTokens: winner.requestBody ? JSON.parse(winner.requestBody).max_completion_tokens : compactionLimits.maxCompletionTokens,
+							});
+						}
 						return winner;
 					} catch (error) {
 						const providerFailure = compactionFailureClass(error) !== 'other';
@@ -8988,8 +9050,10 @@ export class BotRuntime {
 						enlargement.fallback = Promise.resolve(fallback);
 					}
 				};
+				let recovering = false;
 				try {
 					if (providerActive && requestHistory.length) {
+						let result: CompactionProviderResult | undefined;
 						operation.startedRequests += 1;
 						if (fallbackPlan) {
 							const wire = providerCompactionRequest(settings, compactionMessages, compactionLimits, compactionTools, compactionMode,
@@ -8998,22 +9062,94 @@ export class BotRuntime {
 								wire.messages, wire.tools ?? [], calibration, wire.response_format);
 							const required = providerCompactionRequiredCompletionTokens(baseLimits);
 							if (normalRefusal || room < required) {
-								response = await tryFallback(normalRefusal ?? new PromptContextBudgetExceededError(
-									requestContextWindowTokens + required - room, requestContextWindowTokens)) ?? null;
+								result = await tryFallback(normalRefusal ?? new PromptContextBudgetExceededError(
+									requestContextWindowTokens + required - room, requestContextWindowTokens));
 							}
 						}
-						if (!response) {
+						if (!result) {
 							if (normalRefusal) throw normalRefusal;
-							response = await this.callProviderForCompaction(settings, compactionMessages, runId, signal, compactionLimits,
+							result = await this.callProviderForCompaction(settings, compactionMessages, runId, signal, compactionLimits,
 								compactionTools, compactionMode, summaryEvent.seq, summaryEvent.createdAt, bot, plannedReasoning,
-								requestContextWindowTokens, legacyCost, calibration, fallbackPlan ? { tryFallback } : undefined);
+								requestContextWindowTokens, legacyCost, calibration, fallbackPlan ? { tryFallback } : undefined,
+								reviewFullCompactionAnswer(ordinaryMemories));
+						}
+						response = result;
+						if (result.kind === 'repeated') {
+							recovering = true;
+							const memories = result.writer === 'fallback' ? fallbackPlan?.memories : ordinaryMemories;
+							if (!memories) throw new Error('A repeated summary has no selected memories.');
+							const repeatError = new RepeatedCompactionSummaryError();
+							const checkHistory = () => {
+								if (!sameCompactionHistory(active, this.activeLoopMessageRows())) throw new CompactionHistoryChangedError();
+							};
+							const reviewActivity: CompactionReview = {
+								onRecoveryDispatch: () => { checkHistory(); activityRecoverySent = true; },
+								answer: content => {
+									if (memories.repeats(content)) return { kind: 'repeated' };
+									const joined = [...memories.contents, content.trim()].join('\n\n');
+									if (joined.length > 3 * baseLimits.configuredMaxCharacters) return { kind: 'join_rejected', overCap: true };
+									const reduction = providerCompactionReductionCheck({ ...baseLimits, replacedContextCharacters });
+									if (!reduction?.(joined).reduces) return { kind: 'join_rejected', overCap: false };
+									const cutoff = providerCompactionSummaryLimitsForChat(bot, [{ role: 'assistant', content: joined }], calibration,
+										providerTools, compactionMode, requestContextWindowTokens, toolCalls).nextCompactionTokens;
+									if (estimatedMinimumCompactedPromptTokens(contextBudgetPromptParts(bot, settings), calibration, joined) > cutoff) {
+										return { kind: 'join_rejected', overCap: false };
+									}
+									return { kind: 'complete', content: joined };
+								},
+							};
+							let recovery: CompactionProviderResult | undefined;
+							let fallbackEligible = true;
+							let failure: unknown = repeatError;
+							if (!activityRecoverySent) {
+								const activityRows = providerRows.filter(row => !memories.bySeq.has(row.seq));
+								const activity = (bySeq: ReadonlyMap<number, ChatMessage>) => activityRows.flatMap(row => bySeq.get(row.seq) ?? []);
+								try {
+									if (result.writer === 'fallback') {
+										const activityCharacters = chatMessagesCharacterCount(activity(planHistory.contextMessagesBySeq));
+										const activityPlan = this.prepareCompactionFallback(context, bot, target!, groups, active, providerRows, activityCharacters, memories.bySeq);
+										if (activityPlan) recovery = await tryFallback(repeatError, activityPlan, reviewActivity);
+									} else {
+										const history = activity(requestBySeq);
+										const limits = providerCompactionSummaryLimitsForChat(bot, history, calibration, providerTools, compactionMode, requestContextWindowTokens, toolCalls);
+										const tools = providerCompactionToolsForMode(settings.text, limits, providerTools, compactionMode);
+										const messages = providerCompactionMessages(settings.text, bot, history, limits, providerTools, compactionMode, result.compactionReasoning.selection, toolCalls);
+										const maxCompletionTokens = providerCompactionMaxCompletionTokensForRequest(requestContextWindowTokens,
+											messages, tools, calibration, providerCompactionResponseFormat(settings.text, limits.maxLength, compactionMode));
+										recovery = await this.callProviderForCompaction(settings, messages, runId, signal,
+											{ ...limits, maxCompletionTokens, replacedContextCharacters: chatMessagesCharacterCount(history) },
+											tools, compactionMode, seq, createdAt, bot, result.compactionReasoning, requestContextWindowTokens, legacyCost, calibration, undefined, reviewActivity);
+									}
+								} catch (error) {
+									const kind = compactionFailureClass(error);
+									if (kind === 'other' || (legacyCost && legacyHistoryRateLimit(error))) throw error;
+									fallbackEligible = kind === 'provider' || kind === 'summary';
+									failure = error;
+								}
+							}
+							await this.renewProgressLease(bot.id, runId, signal);
+							checkHistory();
+							if (recovery?.kind !== 'complete' && !(recovery?.kind === 'join_rejected' && recovery.overCap) &&
+								fallbackEligible && result.writer === 'normal' && fallbackPlan && !mergeRecoverySent) {
+								recovery = await tryFallback(failure, fallbackPlan, {
+									answer: content => memories.repeats(content) || fallbackPlan.memories?.repeats(content)
+										? { kind: 'repeated' } : { kind: 'complete', content },
+									onRecoveryDispatch: () => { mergeRecoverySent = true; },
+								});
+								await this.renewProgressLease(bot.id, runId, signal);
+								checkHistory();
+							}
+							if (recovery?.kind === 'complete') response = recovery;
+							else if (mode === 'auto' && !legacyCost && !visitEnd && metrics.allowedPromptTokens !== undefined) acceptedRepeat = true;
+							else throw repeatError;
 						}
 					} else {
 						response = { compactionReasoning: plannedReasoning, content: deterministicCompactionSummary('', recentActivity) };
 					}
 				} catch (error) {
-					if (error instanceof CompactionHistoryChangedError && fallbackPlan && !sameCompactionHistory(active, this.activeLoopMessageRows())) {
+					if (error instanceof CompactionHistoryChangedError && !visitEnd && (recovering || fallbackPlan) && !sameCompactionHistory(active, this.activeLoopMessageRows())) {
 						if (++stalePlans >= maxStaleCompactionPlans) throw historyChanged();
+						if (recovering) discardResponse();
 						continue;
 					}
 					if (!visitEnd && isProviderCompactionOutputLimitFailure(error)) {
@@ -9059,7 +9195,7 @@ export class BotRuntime {
 					throw terminal;
 				}
 				await this.renewProgressLease(bot.id, runId, signal);
-				successfulInput = compactionLimits === fallbackPlan?.limits ? undefined : input;
+				successfulInput = recovering || compactionLimits === fallbackPlan?.limits ? undefined : input;
 			}
 			// The provider call can overlap an owner deleting or restoring old history.
 			// Replan from the current rows before publishing any summary or repairs.
@@ -9116,6 +9252,7 @@ export class BotRuntime {
 			});
 		};
 		this.runStorageTransactionSync(commit);
+		if (session && acceptedRepeat) session.acceptedRepeat = true;
 		this.broadcastControl({ type: 'loop_messages_reset' });
 		return providerRows;
 	}

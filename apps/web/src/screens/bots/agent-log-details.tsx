@@ -211,6 +211,9 @@ export function AgentLogSessionModal({ session, onClose }: { session: AgentLogCo
 									? 'Compaction skipped'
 									: 'Unknown compaction outcome'}
 			</p>
+			{success && outcome.acceptedRepeat && (
+				<p className="agent-log-warning">Bickr accepted a repeated summary so the visit could continue. Newer activity may be missing from memory.</p>
+			)}
 			{(outcome.kind === 'failed' || outcome.kind === 'partial') && (
 				<>
 					<p>{attemptCause(outcome.error)}</p>

@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import type { SQLInputValue } from 'node:sqlite';
 import { URL } from 'node:url';
@@ -94,7 +95,8 @@ function harness({ neededTokens, reasoningTokens = 0, summaryLength = 9_000, nat
 		const completion = Math.min(neededTokens, request.max_completion_tokens);
 		const tool = request.tools?.some(tool => tool.function.name === providerCompactionToolName);
 		// A provider can return complete-looking JSON alongside its limit signal.
-		const summary = JSON.stringify({ [providerCompactionSummaryProperty]: 'n'.repeat(summaryLength) });
+		// Keep successive fixture summaries distinct without changing their sizes.
+		const summary = JSON.stringify({ [providerCompactionSummaryProperty]: String(requests.length).padStart(summaryLength, 'n') });
 		return Response.json({
 			id: 'gen', model: request.model,
 			choices: [{
@@ -131,7 +133,20 @@ function harness({ neededTokens, reasoningTokens = 0, summaryLength = 9_000, nat
 }
 
 const reply = (content: string) => store.appendLoopMessage(testResultContext, 'earlier', { role: 'assistant', content }, 'provider_response').seq;
+const memory = (content: string, origin: 'compaction' | 'legacy_migration' = 'compaction') =>
+	store.appendLoopMessage(testResultContext, 'earlier', { role: 'assistant', content }, origin).seq;
 const compactedBy = (seq: number) => store.loopMessageRow(seq)?.compacted_by ?? null;
+
+function summaryReply(request: SentRequest, content: string) {
+	const summary = JSON.stringify({ [providerCompactionSummaryProperty]: content });
+	const tool = request.tools?.some(item => item.function.name === providerCompactionToolName);
+	return Response.json({ model: request.model, choices: [{
+		finish_reason: tool ? 'tool_calls' : 'stop',
+		message: tool ? { role: 'assistant', tool_calls: [{
+			id: 'summary', type: 'function', function: { name: providerCompactionToolName, arguments: summary },
+		}] } : { role: 'assistant', content: summary },
+	}], usage: { prompt_tokens: 100, completion_tokens: 20, total_tokens: 120 } });
+}
 /** A long summary and one large turn. Together they leave less output room than the model needs, and they cannot be split. */
 function stuckHistory(): number[] {
 	const summary = store.appendLoopMessage(testResultContext, 'earlier', { role: 'assistant', content: `Earlier summary. ${'s'.repeat(14_000)}` }, 'compaction').seq;
@@ -155,6 +170,258 @@ function requestInputAndMargin({ messages, tools, response_format }: SentRequest
 		estimateTextTokensWithCalibration(JSON.stringify(tools ?? []), calibration) +
 		estimateTextTokensWithCalibration(JSON.stringify(response_format ?? {}), calibration) + 512;
 }
+
+describe('ordinary compaction wire requests', () => {
+	it('keeps the base wire bodies and send counts', async () => {
+		// The digests capture the raw fetch bodies in order on base eb240c79.
+		vi.useFakeTimers({ toFake: ['Date'] });
+		vi.setSystemTime(new Date('2026-12-30T03:00:00Z'));
+		vi.spyOn(crypto, 'randomUUID').mockReturnValue('00000000-0000-4000-8000-000000000001');
+		const evidence = [];
+		for (const compactionMode of ['structured_output', 'tool_call', 'tool_call_cache_friendly'] as const) {
+			for (const scenario of ['manual', 'legacy_forced', 'visit_end', 'repair', 'fallback'] as const) {
+				storage.database.close();
+				openStorage();
+				store.appendLoopMessage(testResultContext, 'earlier', { role: 'assistant', content: 'An older memory.' }, 'compaction');
+				const activitySize = scenario === 'visit_end' ? 90_000 : 15_000;
+				reply('New activity. ' + 'x'.repeat(activitySize));
+				const bodies: string[] = [];
+				const fixture = harness({ neededTokens: 1_000, summaryLength: 300, onRequest: (count, _request, body) => {
+					bodies.push(body);
+					if (count !== 1) return;
+					if (scenario === 'repair') return Response.json({ choices: [{ finish_reason: 'stop', message: { content: '{' } }] });
+					if (scenario === 'fallback') return Response.json({ error: { message: 'Unavailable' } }, { status: 500 });
+				} }, { ...settings, compactionMode });
+				if (scenario === 'fallback') {
+					const target = { ...settings, model: 'minimax/minimax-m2.5' };
+					fixture.runtime.resolveCompactionFallback = async () => ({ kind: 'ready', target: {
+						settings: target, reasoning: fixture.runtime.compactionReasoningForSettings(target),
+						contextWindowTokens: 32_000, maxOutputTokens: 6_000,
+					} });
+				}
+				if (scenario === 'repair' || scenario === 'fallback') await fixture.run.manual();
+				else await fixture.run[scenario]();
+				expect(bodies).toHaveLength(scenario === 'repair' || scenario === 'fallback' ? 2 : 1);
+				evidence.push(`${compactionMode} ${scenario} ${createHash('sha256').update(JSON.stringify(bodies)).digest('hex')}`);
+			}
+		}
+		expect(evidence).toMatchInlineSnapshot(`
+			[
+			  "structured_output manual de777c72bc911b8b7f0adeed46d3ac614f0c54e6a83b0891693906e3e49110e1",
+			  "structured_output legacy_forced de777c72bc911b8b7f0adeed46d3ac614f0c54e6a83b0891693906e3e49110e1",
+			  "structured_output visit_end 7ec073ae32464e41381b619908433d19e40235a831aee3514b3baae96e83800e",
+			  "structured_output repair c82bc1c3bd01fb2a9b7656240abde24c11332709c455d0133d3bdba57e0837e0",
+			  "structured_output fallback e5f3114ad03c27c6ac284834fd8ae2abb707370da299ad7b0d06dcd02abd72ef",
+			  "tool_call manual c882d4ae809845a6a63e9f94eb1c9100e1ebc30d5f189227f2d12763690dcd15",
+			  "tool_call legacy_forced c882d4ae809845a6a63e9f94eb1c9100e1ebc30d5f189227f2d12763690dcd15",
+			  "tool_call visit_end 879d5080617bde271e8adfbd40d7656e35245cecf3d11fe1ff0e032266f9381a",
+			  "tool_call repair bca45bc9ba0d3cd4407a2cbd0066d41c6a3c43049cda9ed9eb39fc98ff696ecc",
+			  "tool_call fallback 0d085877471569d5e78949f98a14ceb97bcf8b5abdccfb184283e65d883f7cb8",
+			  "tool_call_cache_friendly manual 468c4f5b08c67423417fc1010d71c6a8381a5c3c5a0aa134cb92d2143e1488d4",
+			  "tool_call_cache_friendly legacy_forced 468c4f5b08c67423417fc1010d71c6a8381a5c3c5a0aa134cb92d2143e1488d4",
+			  "tool_call_cache_friendly visit_end 74726fe2b0542deef7ad4fb92749958c8cc36c469703e193204374d83cc8f0bd",
+			  "tool_call_cache_friendly repair e32f2474ac0d49c6fc752311a6ea4e252b5b46dbe9a8278e59f0fe385b4329f9",
+			  "tool_call_cache_friendly fallback ff730f065ada6683f88ace19ee4e492b561e9d3e1ae61c113c6de695961859ea",
+			]
+		`);
+	});
+});
+
+describe('repeated compaction summaries', () => {
+	const old = 'Remember the western gate.';
+	const fresh = 'The key is under the blue tile.';
+	const activity = `${fresh} ${'x'.repeat(12_000)}`;
+	const issue = { kind: 'validation', issue: 'repeated_summary' };
+	const variants = ['structured_output', 'tool_call', 'tool_call_cache_friendly'] as const;
+	it.each(variants)('summarizes newer activity when the %s writer repeats the previous memory', async compactionMode => {
+		const seqs = [memory(old), reply(activity)];
+		const { run, requests } = harness({ neededTokens: 1_000, onRequest: (count, request) =>
+			summaryReply(request, count === 1 ? '  Remember\n\tthe  western gate.  ' : fresh),
+		}, { ...settings, compactionMode });
+		await run.manual();
+		expect(requests).toHaveLength(2);
+		expect(requests[1]?.messages.map(message => message.content)).toContain(activity);
+		expect(JSON.stringify(requests[1]?.messages)).not.toContain(old);
+		expect(lastCompactionEvent()).toMatchObject({ summary: `${old}\n\n${fresh}` });
+		const summarySeq = compactedBy(seqs[0]!);
+		expect(compactedBy(seqs[1]!)).toBe(summarySeq);
+		expect(sessions()[0]).toMatchObject({ outcome: { kind: 'succeeded', summarySeq }, requests: [{ attempts: [
+			{ outcome: { ...issue, rejectedResponse: { kind: 'body', text: expect.stringContaining('western gate.') } }, usage: { totalTokens: 120 } },
+			{ outcome: { kind: 'success' }, usage: { totalTokens: 120 } },
+		] }] });
+		const newer = reply('A guard has arrived. ' + 'y'.repeat(8_000));
+		await run.manual();
+		expect(requests).toHaveLength(3);
+		expect(requests[2]?.messages.map(message => message.content)).toContain(`${old}\n\n${fresh}`);
+		store.softDeleteLoopMessage(compactedBy(newer)!);
+		expect(store.activeLoopMessageRows().map(row => row.seq)).toEqual([summarySeq, newer]);
+		store.softDeleteLoopMessage(summarySeq!);
+		expect(store.activeLoopMessageRows().map(row => row.seq)).toEqual([...seqs, newer]);
+	});
+
+	it('filters selected compaction and legacy memories even when the repeat follows schema repair', async () => {
+		memory(old, 'legacy_migration');
+		memory('Keep the map.');
+		reply(activity);
+		const { run, requests } = harness({ neededTokens: 1_000, onRequest: (count, request) => {
+			if (count === 1) return Response.json({ choices: [{ message: { content: '{' } }] });
+			return summaryReply(request, count === 2 ? `${old} Keep the map.` : fresh);
+		} }, { ...settings, compactionMode: 'structured_output' });
+		await run.manual();
+		expect(requests).toHaveLength(3);
+		expect(requests[2]?.messages.map(message => message.content)).toContain(activity);
+		expect(JSON.stringify(requests[2])).not.toMatch(/western gate|Keep the map/);
+		expect(lastCompactionEvent().summary).toBe(`${old}\n\nKeep the map.\n\n${fresh}`);
+	});
+
+	it.each([`${old} The key turned.`, old.toUpperCase(), old.slice(0, -1)])('keeps a non-identical answer in one request (%s)', async answer => {
+		memory(old);
+		reply(activity);
+		const { run, requests } = harness({ neededTokens: 1_000, onRequest: (_, request) => summaryReply(request, answer) });
+		await run.manual();
+		expect(requests).toHaveLength(1);
+		expect(lastCompactionEvent().summary).toBe(answer);
+	});
+
+	it('leaves a selection of only summaries on the ordinary path', async () => {
+		memory(old);
+		memory('Another much longer memory. '.repeat(100));
+		store.appendLoopMessage(testResultContext, 'earlier', { role: 'user', content: 'Filtered runtime error.' }, 'runtime_error');
+		const { run, requests } = harness({ neededTokens: 1_000, onRequest: (_, request) => summaryReply(request, old) });
+		await run.manual();
+		expect(requests).toHaveLength(1);
+		expect(lastCompactionEvent().summary).toBe(old);
+	});
+
+	it('counts a tool exchange as activity and keeps the whole group on retry', async () => {
+		memory(old);
+		const call = { id: 'read', type: 'function' as const, function: { name: 'read_thread', arguments: '{}' } };
+		store.appendLoopMessage(testResultContext, 'earlier', { role: 'assistant', content: null, tool_calls: [call] }, 'provider_response');
+		const content = `${fresh} ${'r'.repeat(2_000)}`;
+		store.appendLoopMessage(testResultContext, 'earlier', { role: 'tool', tool_call_id: call.id, content }, 'tool_result');
+		const { run, requests } = harness({ neededTokens: 1_000, onRequest: (count, request) => summaryReply(request, count === 1 ? old : fresh) });
+		await run.manual();
+		expect(requests).toHaveLength(2);
+		const callIndex = requests[1]!.messages.findIndex(message => message.tool_calls?.[0]?.function.name === call.function.name);
+		expect(callIndex).toBeGreaterThan(0);
+		const wireId = requests[1]!.messages[callIndex]!.tool_calls![0]!.id;
+		expect(requests[1]?.messages[callIndex + 1]).toMatchObject({ role: 'tool', tool_call_id: wireId, content });
+		expect(lastCompactionEvent().summary).toBe(`${old}\n\n${fresh}`);
+	});
+
+	it.each(['manual', 'legacy_forced', 'visit_end', 'prompt_budget'] as const)('uses the saved copy only for admission (%s)', async trigger => {
+		const saved = trigger === 'prompt_budget' ? 'm'.repeat(12_000) : old;
+		const seqs = [memory(saved), reply('A long visit. ' + 'x'.repeat(90_000))];
+		const { run, requests, cost } = harness({ neededTokens: 1_000, onRequest: (_, request) => summaryReply(request, saved) });
+		const pending = run[trigger]();
+		if (trigger === 'manual' || trigger === 'legacy_forced') await expect(pending).rejects.toMatchObject({ kind: issue.issue });
+		else await pending;
+		expect(requests).toHaveLength(2);
+		if (trigger === 'prompt_budget') {
+			const summarySeq = compactedBy(seqs[0]!);
+			expect(seqs.map(compactedBy)).toEqual([summarySeq, summarySeq]);
+			expect(sessions()[0]?.outcome).toEqual({ kind: 'succeeded', summarySeq, acceptedRepeat: true });
+			expect(new AgentLogStore(storage).reasoningWritersForMessages([summarySeq!]).get(summarySeq!)).toEqual({ kind: 'unknown' });
+		} else {
+			expect(seqs.map(compactedBy)).toEqual([null, null]);
+			expect(sessions()[0]?.outcome).toMatchObject({ kind: 'failed', error: issue });
+		}
+		if (trigger === 'legacy_forced') expect(cost).toMatchObject({ providerCalls: 2, totalTokens: 240, usageMissingCalls: 0 });
+	});
+
+	it('cancels activity recovery on Stop before committing any rows', async () => {
+		const seqs = [memory(old), reply(activity)];
+		const fixture = harness({ neededTokens: 1_000, onRequest: (count, request) => {
+			if (count === 2) fixture.controller.abort();
+			return summaryReply(request, count === 1 ? old : fresh);
+		} });
+		await expect(fixture.run.manual()).rejects.toBeInstanceOf(TickStoppedError);
+		expect(seqs.map(compactedBy)).toEqual([null, null]);
+		expect(sessions()[0]?.outcome).toMatchObject({ kind: 'failed', error: { kind: 'interrupted' } });
+	});
+
+	it('discards a stale activity reply without sending a second activity-only request', async () => {
+		const earlier = memory(old);
+		const edited = reply(activity);
+		const later = reply('Activity that stays.' + 'x'.repeat(12_000));
+		const { run, requests } = harness({ neededTokens: 1_000, onRequest: (count, request) => {
+			if (count === 2) store.softDeleteLoopMessage(edited);
+			return summaryReply(request, count === 2 ? fresh : old);
+		} });
+		await expect(run.manual()).rejects.toMatchObject({ kind: issue.issue });
+		expect(requests).toHaveLength(3);
+		expect(requests[2]?.messages.map(message => message.content)).toContain(old);
+		expect(requests[2]?.messages.map(message => message.content)).not.toContain(activity);
+		expect([earlier, edited, later].map(compactedBy)).toEqual([null, null, null]);
+	});
+
+	it.each([0, 1])('counts the separators at the join cap plus %i character', async extra => {
+		const longMemory = 'm'.repeat(12_000 - fresh.length - 2 + extra);
+		const seqs = [memory(longMemory), reply(activity)];
+		const { run, requests } = harness({ neededTokens: 1_000, onRequest: (count, request) => summaryReply(request, count === 1 ? longMemory : fresh) });
+		if (extra) {
+			await expect(run.manual()).rejects.toMatchObject({ kind: issue.issue });
+			expect(seqs.map(compactedBy)).toEqual([null, null]);
+			expect(sessions()[0]?.requests[0]?.attempts[1]?.outcome).toMatchObject({ kind: 'validation', message: 'The combined summary did not fit.' });
+		} else {
+			await run.manual();
+			expect(lastCompactionEvent().summary).toHaveLength(12_000);
+		}
+		expect(requests).toHaveLength(2);
+	});
+
+	it('does not let the memory alone put the ordinary prompt over its cutoff', async () => {
+		tickSettings = { ...tickSettings, contextWindowTokens: 20_000, maxGeneratedTokensPerRequest: 8_000 };
+		const oldMemory = 'm'.repeat(9_772);
+		const newMemory = 'a'.repeat(1_034);
+		memory(oldMemory);
+		const bot = participant();
+		const { runtime, signal, requests } = harness({ neededTokens: 1_000, onRequest: (count, request) =>
+			summaryReply(request, count === 1 ? oldMemory : newMemory),
+		});
+		const rate = 0.20;
+		runtime.textTokenCalibration = () => ({ tokensPerCharacter: rate, sampleCount: 1 });
+		const promptTokens = () => runtime.estimateProviderPromptTokens(settings,
+			runtime.activeProviderRequestMessages(testResultContext, bot, settings), providerFunctionToolsForBot(bot, settings)).promptTokens;
+		// Leave 100 tokens above the old memory but less than the join would add.
+		bot.worldPrompt = 'W'.repeat(Math.floor((11_900 - promptTokens()) / rate));
+		expect(promptTokens()).toBeLessThan(12_000);
+		expect(promptTokens() + (newMemory.length + 2) * rate).toBeGreaterThan(12_000);
+		reply(activity);
+		await expect(runtime.compactLoopMessageRows(testResultContext, bot, settings, 'next', signal, store.activeLoopMessageRows(), 'manual', {}))
+			.rejects.toMatchObject({ kind: issue.issue });
+		expect(requests).toHaveLength(2);
+		expect(sessions()[0]?.requests[0]?.attempts[1]?.outcome).toMatchObject({ kind: 'validation', message: 'The combined summary did not fit.' });
+	});
+
+	it('shares the visit-end deadline with activity recovery', async () => {
+		vi.useFakeTimers();
+		const seqs = [memory(old), reply('A long visit. ' + 'x'.repeat(90_000))];
+		let startedAt = 0;
+		const { run, requests } = harness({ neededTokens: 1_000, onRequest: async (count, request) => {
+			if (count === 2) return new Promise<Response>(() => {});
+			startedAt = Date.now();
+			const body = await summaryReply(request, old).text();
+			return new Promise<Response>(resolve => setTimeout(() => resolve(new Response(new ReadableStream({
+				start(controller) {
+					setTimeout(() => {
+						controller.enqueue(new TextEncoder().encode(body));
+						controller.close();
+					}, 20_000);
+				},
+			}))), 59_000));
+		} });
+		const pending = run.visit_end();
+		await vi.waitFor(() => expect(requests).toHaveLength(1));
+		await vi.advanceTimersByTimeAsync(119_999 - (Date.now() - startedAt));
+		expect(requests).toHaveLength(2);
+		expect(lastCompactionEvent()).toMatchObject({ status: 'pending' });
+		await vi.advanceTimersByTimeAsync(2);
+		await pending;
+		expect(seqs.map(compactedBy)).toEqual([null, null]);
+		expect(sessions()[0]?.requests[0]?.attempts[1]?.outcome).toEqual({ kind: 'timeout' });
+	});
+});
 
 describe('best effort visit-end compaction', () => {
 	it.each([
@@ -596,6 +863,44 @@ describe('fallback summary model', () => {
 			contextWindowTokens: window, maxOutputTokens: output,
 		} }));
 	};
+	it.each(['fallback-writer', 'fresh-merge', 'repeated-merge', 'over-cap', 'access'] as const)(
+		'recovers copies without another retry loop (%s)', async scenario => {
+			const old = scenario === 'over-cap' ? 'm'.repeat(12_000) : 'The western gate is closed.';
+			const fresh = 'The key is under the blue tile.';
+			const seqs = [memory(old), reply(`${fresh} ${'x'.repeat(16_000)}`)];
+			const { runtime, signal, requests } = harness({ neededTokens: 1_000, onRequest: (count, request) => {
+				if (scenario === 'fallback-writer' && count === 1 || count === 2 && (scenario === 'fresh-merge' || scenario === 'repeated-merge' || scenario === 'access')) {
+					return Response.json({ error: { message: 'Provider error' } }, { status: scenario === 'access' ? 402 : 500 });
+				}
+				return summaryReply(request, count === (scenario === 'fallback-writer' ? 2 : 1) || scenario === 'repeated-merge' ? old : fresh);
+			} });
+			installFallback(runtime);
+			const allowance = { remaining: 3, fallbackBudget: { firstAt: Date.now(), sends: 1 } };
+			const pending = runtime.compactLoopMessageRows(testResultContext, participant(), settings, 'next', signal, store.activeLoopMessageRows(),
+				'manual', {}, undefined, undefined, allowance);
+			if (scenario === 'fallback-writer' || scenario === 'fresh-merge') await pending;
+			else await expect(pending).rejects.toMatchObject({ kind: 'repeated_summary' });
+			const sentModels = requests.map(request => request.model);
+			if (scenario === 'fallback-writer') {
+				expect(sentModels).toEqual([model, destination, destination]);
+				expect(allowance.fallbackBudget.sends).toBe(3);
+				expect(requests[2]?.tools?.map(tool => tool.function.name)).toEqual([providerCompactionToolName]);
+				expect(JSON.stringify(requests[2]?.messages)).not.toContain(old);
+				expect(lastCompactionEvent().summary).toBe(`${old}\n\n${fresh}`);
+			} else if (scenario === 'fresh-merge' || scenario === 'repeated-merge') {
+				expect(sentModels).toEqual([model, model, destination]);
+				expect(JSON.stringify(requests[2]?.messages)).toContain(old);
+				expect(allowance.fallbackBudget.sends).toBe(2);
+			} else {
+				expect(sentModels).toEqual([model, model]);
+				expect(allowance.fallbackBudget.sends).toBe(1);
+			}
+			if (scenario === 'fresh-merge' || scenario === 'fallback-writer') {
+				const summarySeq = compactedBy(seqs[0]!)!;
+				expect(new AgentLogStore(storage).reasoningWritersForMessages([summarySeq]).get(summarySeq)).toMatchObject({ kind: 'known', requestedModel: destination });
+			} else expect(seqs.map(compactedBy)).toEqual([null, null]);
+		},
+	);
 
 	it.each<ProviderCompactionMode>(['structured_output', 'tool_call', 'tool_call_cache_friendly'])(
 		'switches after a single output-limited %s request', async mode => {

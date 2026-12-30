@@ -32,10 +32,16 @@ describe('agent log API boundaries', () => {
 	it.each([
 		{ kind: 'pending' },
 		{ kind: 'succeeded', summarySeq: 4 },
+		{ kind: 'succeeded', summarySeq: 4, acceptedRepeat: true },
 		{ kind: 'failed', error: failures[1] },
 		{ kind: 'partial', summarySeqs: [4, 5], failedBatchCount: 1, error: failures[2] },
 	])('selects nested fields for $kind compaction outcomes', outcome => {
 		expect(logCompactionOutcome(extraFields(outcome))).toEqual(outcome);
+	});
+
+	it('projects the repeat flag only on a successful session and only when true', () => {
+		expect(readLogCompactionOutcome('{"kind":"skipped","acceptedRepeat":true}')).toEqual({ kind: 'skipped' });
+		expect(readLogCompactionOutcome('{"kind":"succeeded","summarySeq":4,"acceptedRepeat":false}')).toEqual({ kind: 'succeeded', summarySeq: 4 });
 	});
 
 	it.each(['visit', 'admission', 'manual', 'legacy_forced'])('selects fields for the %s trigger', kind => {

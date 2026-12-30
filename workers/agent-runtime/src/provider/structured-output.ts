@@ -531,6 +531,7 @@ export function createProviderStructuredOutput(runtime: ProviderStructuredOutput
 	}
 
 	return {
+		providerCompactionReductionCheck,
 		providerCompactionSummaryFromResponseMessage,
 		providerCompactionSummarySpec,
 		providerSingleStringResponseFromMessage,

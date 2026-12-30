@@ -34,6 +34,7 @@ function runtimeFixture(storage: RuntimeTestStorage, initialStore: AgentLogStore
 	const events = new RuntimeEventsStore(storage);
 	let store = initialStore;
 	let split = false;
+	let summaries = 0;
 	let providerMode: 'success' | 'failed' | 'interrupted' = 'success';
 	const runtime = Object.assign(Object.create(BotRuntime.prototype), {
 		state: { storage }, agentLogs: store, env: {},
@@ -42,7 +43,7 @@ function runtimeFixture(storage: RuntimeTestStorage, initialStore: AgentLogStore
 		fetchProviderCompactionResponse: vi.fn(async () => {
 			if (providerMode === 'failed') throw new Error('Provider failed.');
 			if (providerMode === 'interrupted') throw new DOMException('Stopped', 'AbortError');
-			return { content: 'A deterministic summary.' };
+			return { content: `Deterministic summary ${++summaries}.` };
 		}),
 		textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
 		compactionPromptTokenLimit: () => split ? 2000 : 100000,

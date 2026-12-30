@@ -474,6 +474,16 @@ export class CompactionSummaryMissingError extends Error {
 	}
 }
 
+export const repeatedCompactionSummaryMessage = 'The model repeated the previous summary and left out newer activity.';
+
+export class RepeatedCompactionSummaryError extends Error {
+	readonly kind = 'repeated_summary';
+	constructor() {
+		super(repeatedCompactionSummaryMessage);
+		this.name = 'RepeatedCompactionSummaryError';
+	}
+}
+
 export class PersistentCompactionReductionFailureError extends Error {
 	readonly kind = 'persistent_compaction_reduction_failure';
 	readonly attempts: number;

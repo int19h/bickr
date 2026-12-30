@@ -45,7 +45,7 @@ function compactionRig(split = false, failure: 'always' | 'second' | null = null
 		fetchProviderCompactionResponse: vi.fn(async () => {
 			calls++;
 			if (failure === 'always' || (failure === 'second' && calls > 1)) throw new DOMException('Stopped', 'AbortError');
-			return { content: 'I summarized this.' };
+			return { content: `I summarized batch ${calls}.` };
 		}),
 		textTokenCalibration: () => ({ tokensPerCharacter: 0.25, sampleCount: 0 }),
 	});
@@ -406,13 +406,14 @@ describe('session link of a context budget error', () => {
 	});
 
 	it('has no link without a compaction in the visit or for another failure', async () => {
+		const compact = compactionRig();
 		append('Older visit');
-		await compactionRig()('older', false);
+		await compact('older', false);
 		failVisit('visit');
 		// The next compaction moves this error to an older page.
 		expect(errorSessions()).toEqual([null]);
 		append('New reply');
-		await compactionRig()('visit', false);
+		await compact('visit', false);
 		failVisit('visit', { kind: 'service_busy' });
 		failVisit('visit', 'Unexpected failure.');
 		expect(errorSessions()).toEqual([null, null]);

@@ -65,7 +65,7 @@ type SentRequest = { messages: ChatMessage[] };
 function harness(summaryLength: (request: number) => number = request => request === 0 ? 2_100 : 5) {
 	const requests: SentRequest[] = [];
 	vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
-		const content = JSON.stringify({ detailedFirstPersonSummary: 'n'.repeat(summaryLength(requests.length)) });
+		const content = JSON.stringify({ detailedFirstPersonSummary: String(requests.length).padStart(summaryLength(requests.length), 'n') });
 		requests.push(JSON.parse(String(init?.body)));
 		return Response.json({ id: 'gen', model, choices: [{ finish_reason: 'stop', message: { role: 'assistant', content } }] });
 	});

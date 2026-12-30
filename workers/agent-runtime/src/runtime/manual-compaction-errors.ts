@@ -1,11 +1,12 @@
 import { RepositoryError } from '@bickr/shared/repository';
 import type { AgentLogFailure, ManualCompactionStatus } from '@bickr/shared/model';
 import { ownerFacingCompactionOutputLimitMessage, ownerFacingRuntimeErrorMessage, toolCompatibilityProviderRequest } from '@bickr/shared/runtime-errors';
-import { CompactionFallbackFailure, runtimeErrorCause } from '../errors';
+import { CompactionFallbackFailure, repeatedCompactionSummaryMessage, runtimeErrorCause } from '../errors';
 import { agentLogFailure, type AgentLogStore } from './agent-log-store';
 
 function validationMessage(issue: string | null): string {
 	switch (issue) {
+		case 'repeated_summary': return repeatedCompactionSummaryMessage;
 		case 'non_reducing_compaction': return 'Compaction could not produce a shorter summary. Add new history or reduce the summary size before you try again.';
 		case 'compaction_history_changed': return 'The selected history kept changing during compaction. Try again after the edits finish.';
 		case 'missing_compaction_summary': return 'Compaction did not produce a summary. Try again after you add new history.';
