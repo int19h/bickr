@@ -3,6 +3,7 @@ import { testResultContext } from './result-render-context.test-support';
 import { botText } from '../localization';
 const text = botText('en');
 import { PersistentCompactionReductionFailureError, ProviderEmptyResponseError, ProviderOutputLimitError, SelfCorrectingToolCallError } from '../errors';
+import { ownerFacingRuntimeErrorMessage } from '@bickr/shared/runtime-errors';
 import { RepositoryError } from '@bickr/shared/repository';
 import { toolDefinitionsForProviderRound } from '../prompt-and-tools';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -443,7 +444,9 @@ it('retains required pause before release through timeout and retires a supersed
   requests.push(request);
   return requests.length === 1 ? new Promise<Response>((resolve) => { complete = resolve; }) : Promise.resolve(new Response(null, { status: 412 }));
  } }) };
-	const finalizing = h.runtime.finalizeRun(testResultContext, 'run', 'tick_failed', { message: 'Compaction failed', pauseRequested: true }, undefined, [], { pause: { ownerUserId: 'owner', revision: 1 } });
+	const cause = { kind: 'persistent_compaction_reduction_failure', attempts: 4, pauseRequested: true } as const;
+	const message = ownerFacingRuntimeErrorMessage(cause);
+	const finalizing = h.runtime.finalizeRun(testResultContext, 'run', 'tick_failed', { message, pauseRequested: true }, cause, [], { pause: { ownerUserId: 'owner', revision: 1 } });
  await vi.advanceTimersByTimeAsync(1);
  expect(h.release).not.toHaveBeenCalled();
  expect(h.runtime.liveness.read()).toMatchObject({ kind: 'finalizing', pause: { revision: 1 } });
@@ -457,6 +460,11 @@ it('retains required pause before release through timeout and retires a supersed
  expect(h.runtime.liveness.read()).toBeNull();
  expect(requests.map((request) => request.headers.get('idempotency-key'))).toEqual(['runtime-pause:bot:run', 'runtime-pause:bot:run']);
  expect(requests[0].headers.get('if-match')).toBe('1');
+	const event = h.storage.sql.exec<{ payload_json: string }>("SELECT payload_json FROM events WHERE type = 'tick_failed'").one();
+	expect(JSON.parse(event.payload_json)).toMatchObject({
+		message: 'Context compaction isolated repair failed to produce a shorter summary after 4 attempts. Bickr requested a pause. Check the participant’s status.',
+		pauseRequested: true,
+	});
  h.runtime.activeRunId = 'successor';
  complete(new Response(null, { status: 200 }));
  await Promise.resolve();

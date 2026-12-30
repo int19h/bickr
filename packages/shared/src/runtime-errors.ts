@@ -235,7 +235,7 @@ export function ownerFacingRuntimeErrorMessage(error: RuntimeErrorCause | string
 			return "Inference provider returned an empty response with no content, reasoning, or tool calls.";
 		case "provider_output_limit": {
 			const details = [error.finishReason, error.nativeFinishReason].filter(Boolean).join("/");
-			return `The model reached the limit of ${error.maxCompletionTokens} generated tokens per request before it finished its reply${details ? ` (${details})` : ""}. The Bickr app paused this participant. Raise "Max generated tokens per request", or lower the reasoning effort, and then resume it.`;
+			return `The model reached the limit of ${error.maxCompletionTokens} generated tokens per request before it finished its reply${details ? ` (${details})` : ""}. Bickr requested a pause. Check the participant’s status. Raise "Max generated tokens per request", or lower the reasoning effort. If paused, resume it after changing the settings.`;
 		}
 		case "provider_request_timeout":
 			return `Inference request did not respond within ${seconds(error.timeoutMs)} seconds.`;
@@ -251,7 +251,7 @@ export function ownerFacingRuntimeErrorMessage(error: RuntimeErrorCause | string
 			return `Context compaction did not reduce the provider prompt below the next compaction threshold after ${error.attempts ?? 0} attempts: ${error.promptTokens} prompt tokens still exceeds the ${error.allowedPromptTokens} token prompt limit. Increase the context budget or reduce the participant prompt, enabled controls, or maximum compacted summary size.`;
 		case "persistent_compaction_reduction_failure":
 			return `Context compaction isolated repair failed to produce a shorter summary after ${error.attempts} attempts. ` +
-				(error.pauseRequested ? "The Bickr app paused this participant." : "This visit ended to avoid repeatedly retrying the same oversized context.");
+				(error.pauseRequested ? "Bickr requested a pause. Check the participant’s status." : "This visit ended to avoid repeatedly retrying the same oversized context.");
 		case "service_busy":
 			return serviceBusyMessage;
 		case "runtime_error":
@@ -271,7 +271,7 @@ export function ownerFacingFallbackMessage(fallback: CompactionFallbackDispositi
 		? [outputCause.finishReason, outputCause.nativeFinishReason].filter(Boolean).join("/")
 		: null;
 	const detail = typeof outputCause !== "string" && outputCause.kind === "persistent_compaction_reduction_failure"
-		? `Context compaction isolated repair failed to produce a shorter summary after ${outputCause.attempts} attempts.${outputCause.pauseRequested ? " The Bickr app paused this participant." : ""}`
+		? `Context compaction isolated repair failed to produce a shorter summary after ${outputCause.attempts} attempts.${outputCause.pauseRequested ? " Bickr requested a pause. Check the participant’s status." : ""}`
 		: finishReasons === null ? ownerFacingRuntimeErrorMessage(cause) : finishReasons ? `Provider finish reasons (${finishReasons}).` : undefined;
 	return [opening, detail,
 		"You can also increase the participant’s context window or choose another model for the participant. Use Reset loop only as a last resort. It erases visit history, summaries and pending owner thoughts. Bickr never resets the loop automatically.",
@@ -334,7 +334,7 @@ export function botFacingRuntimeErrorMessage(error: RuntimeErrorCause | string |
 		case "prompt_context_compaction_limit":
 			return `Context compaction could not shrink my context enough after ${error.attempts ?? 0} attempts: ${error.promptTokens} prompt tokens still exceeds the ${error.allowedPromptTokens} token prompt limit.`;
 		case "persistent_compaction_reduction_failure":
-			return `The Bickr app paused this participant because context compaction did not produce a shorter summary after ${error.attempts} attempts.`;
+			return `Context compaction did not produce a shorter summary after ${error.attempts} attempts.`;
 		case "service_busy":
 			return `The Bickr app reported an error during this visit: ${serviceBusyMessage}`;
 		case "runtime_error":

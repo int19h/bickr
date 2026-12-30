@@ -13,7 +13,7 @@ import { RunLiveness, runInactivityMs } from '../workers/agent-runtime/src/runti
 import { botText, type BotText } from '../workers/agent-runtime/src/localization';
 import type { BotInferenceSubmissionMessage, BotRuntimeEvent, BotRuntimeEventType, BotRuntimeStatus } from '@bickr/shared/model';
 import type { AdmittedTick, RuntimeBotDocument, TickOptions, TickRunResult } from '../workers/agent-runtime/src/types';
-import { PersistentCompactionReductionFailureError, ProviderCompactionOutputLimitError } from '../workers/agent-runtime/src/errors';
+import { PersistentCompactionReductionFailureError, ProviderCompactionOutputLimitError, ProviderOutputLimitError } from '../workers/agent-runtime/src/errors';
 import { handleAgentRuntimeRequest } from '../workers/agent-runtime/src/routes';
 import { recordD1Calls } from './helpers/d1-call-boundary';
 import { d1OverloadMessage } from './helpers/visit-recorder';
@@ -261,14 +261,18 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 	});
 
 	it.each([
-		{ handle: 'compaction-output-notice', pause: false },
-		{ handle: 'compaction-reduction-notice', pause: true },
-	])('reports the terminal compaction failure for $handle in status, the log and the notice', async ({ handle, pause }) => {
+		{ handle: 'compaction-output-notice', kind: 'compaction_output', outcome: 'none' },
+		{ handle: 'compaction-reduction-notice', kind: 'reduction', outcome: 'confirmed' },
+		{ handle: 'compaction-reduction-edited', kind: 'reduction', outcome: 'superseded' },
+		{ handle: 'reply-output-notice', kind: 'output', outcome: 'confirmed' },
+		{ handle: 'reply-output-edited', kind: 'output', outcome: 'superseded' },
+	])('reports the failure and pause request for $handle in status, the log and the notice', async ({ handle, kind, outcome }) => {
+		const pause = outcome !== 'none';
 		const { bot, stub, runId } = await running(handle);
 		const document = await botById(testEnv.BICKR_KV, testEnv.BICKR_D1, bot.id);
 		const text = botText('en');
 		const unfinished = 'Unfinished private response.';
-		const error = pause
+		const error = kind === 'reduction'
 			? new PersistentCompactionReductionFailureError(4, '{}', {
 				decision: { kind: 'baseline', selection: { kind: 'model_default' } },
 				selection: { kind: 'model_default' },
@@ -277,10 +281,14 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 					learnedFloor: null, baselineSelection: { kind: 'model_default' }, support: 'unknown', policySource: 'custom_provider',
 				},
 			}, unfinished)
-			: new ProviderCompactionOutputLimitError(unfinished, 'length', 'max_output_tokens');
-		const message = pause
-			? 'Context compaction isolated repair failed to produce a shorter summary after 4 attempts. The Bickr app paused this participant.'
-			: ownerFacingCompactionOutputLimitMessage('length', 'max_output_tokens');
+			: kind === 'output' ? new ProviderOutputLimitError(5_000, 'length', 'max_output_tokens')
+				: new ProviderCompactionOutputLimitError(unfinished, 'length', 'max_output_tokens');
+		const requested = 'Bickr requested a pause. Check the participant’s status.';
+		const message = kind === 'reduction'
+			? `Context compaction isolated repair failed to produce a shorter summary after 4 attempts. ${requested}`
+			: kind === 'output'
+				? `The model reached the limit of 5000 generated tokens per request before it finished its reply (length/max_output_tokens). ${requested} Raise "Max generated tokens per request", or lower the reasoning effort. If paused, resume it after changing the settings.`
+				: ownerFacingCompactionOutputLimitMessage('length', 'max_output_tokens');
 		await runInDurableObject(stub, async (instance, state) => {
 			const runtime = instance as unknown as InspectRuntime;
 			const originalEnv = runtime.env;
@@ -290,7 +298,7 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 				USER_BOTS: {
 					idFromName: (name: string) => name,
 					get: (ownerUserId: string) => ({
-						fetch: (request: Request) => handleAgentRuntimeRequest(
+						fetch: (request: Request) => outcome === 'superseded' ? Promise.resolve(new Response(null, { status: 412 })) : handleAgentRuntimeRequest(
 							request, originalEnv as Parameters<typeof handleAgentRuntimeRequest>[1],
 							{ ownerUserId, objectId: 'test-owner', queue },
 						),
@@ -308,13 +316,13 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 				provider.mockRestore();
 				runtime.env = originalEnv;
 			}
-			expect(await runtime.readStatus(bot.id)).toMatchObject({ enabled: !pause, status: 'failed', lastError: message });
+			expect(await runtime.readStatus(bot.id)).toMatchObject({ enabled: outcome !== 'confirmed', status: 'failed', lastError: message });
 			const { payload_json } = state.storage.sql.exec<{ payload_json: string }>("SELECT payload_json FROM events WHERE type = 'tick_failed' AND run_id = ?", runId).one();
 			expect(JSON.parse(payload_json)).toMatchObject({ message, cause: { kind: error.kind }, ...(pause ? { pauseRequested: true } : {}) });
 			expect(payload_json).not.toContain(unfinished);
-			if (pause) {
+			if (kind === 'reduction') {
 				const row = state.storage.sql.exec<{ message_json: string }>("SELECT message_json FROM loop_messages WHERE origin = 'runtime_error' AND run_id = ?", runId).one();
-				expect(JSON.parse(row.message_json).content).toBe('The Bickr app paused this participant because context compaction did not produce a shorter summary after 4 attempts.');
+				expect(JSON.parse(row.message_json).content).toBe('Context compaction did not produce a shorter summary after 4 attempts.');
 			}
 		});
 		const notice = await testEnv.BICKR_D1.prepare('SELECT body FROM human_notifications WHERE event_key = ?')
