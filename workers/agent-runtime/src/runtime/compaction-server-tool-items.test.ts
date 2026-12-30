@@ -77,7 +77,7 @@ function harness(summaryLength: (request: number) => number = request => request
 	});
 	const signal = new AbortController().signal;
 	const run = {
-		prompt_budget: () => runtime.ensureProviderPromptWithinBudget(participant(), settings, 'next', signal, []),
+		visit_end: () => runtime.compactAtVisitEnd(participant(), settings, 'next', signal, { seenThroughSeq: 0 }),		prompt_budget: () => runtime.ensureProviderPromptWithinBudget(participant(), settings, 'next', signal, []),
 		manual: () => runtime.compactLoopMessageRowsInBatches(testResultContext, participant(), settings, 'next', signal, store.activeLoopMessageRows(), 'manual', {}),
 	};
 	return { requests, run, runtime };
@@ -109,13 +109,13 @@ it('propagates the first failure when releasing the hold selects the same rows',
 });
 
 /** Manual compaction retires all history. The other paths must leave the current visit alone. */
-function expectCurrentVisit(path: typeof paths[number], seqs: number[]) {
+function expectCurrentVisit(path: typeof paths[number] | 'visit_end', seqs: number[]) {
 	if (path === 'manual') for (const seq of seqs) expect(compactedBy(seq)).not.toBeNull();
 	else expect(activeSeqs()).toEqual(expect.arrayContaining(seqs));
 }
 
 describe('compaction of saved server tool results', () => {
-	it.each(paths)('retires an oversized page in the first %s request and keeps the visible exchange', async path => {
+	it.each([...paths, 'visit_end' as const])('retires an oversized page in the first %s request and keeps the visible exchange', async path => {
 		const oldSummary = summary(1_500);
 		const group = pageGroup([serverToolItem(500_000), serverToolItem(400_000, 1)]);
 		store.appendLoopMessage(testResultContext, 'fetch', { role: 'user', content: 'The visit failed.' }, 'runtime_error');

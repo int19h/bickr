@@ -247,7 +247,6 @@ import {
 	noteToolNames,
 	openRouterServerToolSelection,
 	providerTranslationToolDefinitions,
-	standardPrompt,
 	toolDefinitionsForProviderRound,
 	type ProviderToolDefinition,
 } from '../prompt-and-tools';
@@ -330,6 +329,7 @@ import {
 	isTranscriptLikeCompactionValidationError,
 	providerAvatarDescriptionReasoningForSettings,
 	providerCompactionMessages,
+	providerLoopSystemInstruction,
 	providerCompactionMessagesForAttempt,
 	providerCompactionMode,
 	providerCompactionReasoningForSelection,
@@ -596,6 +596,7 @@ type ProviderCompactionRequest = ProviderChatAffinity & {
 	messages: ChatMessage[];
 	provider?: JsonObject;
 	stream: false;
+	cache_control?: ProviderPromptCacheControl;
 	tools?: ProviderToolDefinition[];
 	tool_choice?: typeof providerRequiredToolChoice | typeof providerNoToolChoice;
 	parallel_tool_calls?: false;
@@ -1032,7 +1033,7 @@ function compactionReasoningSelectionLabel(
 }
 
 function providerPromptCacheControl(
-	settings: Pick<ProviderSettings, 'baseUrl' | 'model' | 'promptCacheMode' | 'promptCacheRequest'>,
+	settings: Pick<ProviderSettings, 'model' | 'promptCacheMode' | 'promptCacheRequest'> & { baseUrl?: string },
 ): ProviderPromptCacheControl | undefined {
 	if (settings.promptCacheRequest?.kind === 'provider_default') {
 		return undefined;
@@ -1272,7 +1273,7 @@ function providerLoopMaxCompletionTokens(
 export function providerCompactionRequest(
 	settings: Pick<ProviderSettings,
 		'model' | 'prefillRequest' | 'providerRouting' | 'reasoningEffort' | 'reasoningRequest' |
-		'toolCallRequest'> & { baseUrl?: string; text: BotText },
+		'toolCallRequest' | 'promptCacheMode' | 'promptCacheRequest'> & { baseUrl?: string; text: BotText },
 	messages: ChatMessage[],
 	limits: Pick<ProviderCompactionSummaryLimits, 'minLength' | 'maxLength' | 'maxCompletionTokens'> = defaultProviderCompactionSummaryLimits,
 	providerTools?: ProviderToolDefinition[],
@@ -1315,7 +1316,9 @@ export function providerCompactionRequest(
 					parallel_tool_calls: false as const,
 				}
 			: {};
+	const cacheControl = providerPromptCacheControl(settings);
 	return {
+		...(cacheControl ? { cache_control: cacheControl } : {}),
 		model: settings.model,
 		...providerChatAffinity(settings, sessionId),
 		messages: sanitizeProviderMessagesForRequest(providerMessagesWithPrefillCompatibility(settings.text,
@@ -1367,23 +1370,11 @@ export function providerMessagesWithReasoningPrefill(messages: ChatMessage[], re
 
 function contextBudgetPromptParts(bot: RuntimeBotDocument, settings: LocalizedProviderSettings): ContextBudgetPromptParts {
 	const { tools: providerTools } = providerToolsForBotRound(bot, settings);
-	const promptOptions = { includeNotesTools: notesEnabled(bot.toolSettings), includePlan: planEnabled(bot.toolSettings) };
-	const fixedSystemToolInstructionTools = providerTools;
-	const worldPrompt = stringValue(bot.worldPrompt) ?? '';
 	const botWithoutPrompt = { ...bot, prompt: { lang: bot.language, text: '' } };
 	const ordinaryToolCalls = providerToolCallsForSettings(settings);
-	const fixedSystemMessage =
-		ordinaryToolCalls === 'at_will'
-			? standardPrompt(bot.text, botWithoutPrompt, '', promptOptions)
-			: appendToolRequirementInstruction(bot.text, standardPrompt(bot.text, botWithoutPrompt, '', promptOptions), fixedSystemToolInstructionTools);
-	const personaSystemMessage =
-		ordinaryToolCalls === 'at_will'
-			? standardPrompt(bot.text, bot, '', promptOptions)
-			: appendToolRequirementInstruction(bot.text, standardPrompt(bot.text, bot, '', promptOptions), fixedSystemToolInstructionTools);
-	const fullSystemMessage =
-		ordinaryToolCalls === 'at_will'
-			? standardPrompt(bot.text, bot, worldPrompt, promptOptions)
-			: appendToolRequirementInstruction(bot.text, standardPrompt(bot.text, bot, worldPrompt, promptOptions), fixedSystemToolInstructionTools);
+	const fixedSystemMessage = providerLoopSystemInstruction(bot.text, botWithoutPrompt, '', providerTools, ordinaryToolCalls);
+	const personaSystemMessage = providerLoopSystemInstruction(bot.text, bot, '', providerTools, ordinaryToolCalls);
+	const fullSystemMessage = providerLoopSystemInstruction(bot.text, bot, stringValue(bot.worldPrompt) ?? '', providerTools, ordinaryToolCalls);
 	return {
 		text: bot.text,
 		baseUrl: settings.baseUrl,
@@ -2074,7 +2065,9 @@ function compactionOperationBudget(): CompactionOperationBudget {
 	return { startedRequests: 0, invalidatedRequests: 0 };
 }
 const maxStaleCompactionPlans = 8;
-type CompactionSessionContext = { id: string };
+type VisitEndCompactionPolicy = { kind: 'visit_end'; history: readonly LoopMessageRow[] };
+type CompactionSessionContext = { id: string; policy?: VisitEndCompactionPolicy };
+const visitEndCompactionTimeoutMs = 120_000;
 type RuntimeCompactionSelection = {
 	rows: LoopMessageRow[];
 	preferredOlderInput?: boolean;
@@ -3378,6 +3371,7 @@ export class BotRuntime {
 				} else {
 					outcome = await this.runLocalSimulation(bot, runId, input, runContext);
 				}
+				await this.compactAtVisitEnd(bot, providerSettings, runId, abortController.signal, inputBoundary);
 				await this.renewProgressLease(bot.id, runId, abortController.signal);
 				const ownerNotices: RuntimeOwnerNotice[] = runContext.mode === 'spotlight' && runContext.spotlightId && outcome.spotlightMutationCount === 0 && !outcome.spotlightOutcomeUncertain
 					? [{ kind: 'spotlight_no_reaction', participant: runtimeNoticeParticipant(bot), runId, spotlightId: runContext.spotlightId, now: new Date().toISOString() }]
@@ -5328,6 +5322,9 @@ export class BotRuntime {
 		dispatch?: CompactionDispatch,
 	): Promise<CompactionResponse> {
 		const quoted = dispatch && 'onDispatch' in dispatch;
+		const visitEnd = compactionSessionScope.getStore()?.policy;
+		let deadline = Infinity;
+		const timeoutError = () => new ProviderRequestTimeoutError(visitEndCompactionTimeoutMs);
 		const sessionId = quoted ? undefined : await providerRequestSessionId('compaction', messages, bot ? providerBotSessionId(bot.id) : undefined);
 		const endpoint = providerChatCompletionsUrl(settings.baseUrl);
 		const effectiveProviderTools = providerTools ?? providerCompactionToolsForMode(settings.text, limits, undefined, mode);
@@ -5336,8 +5333,8 @@ export class BotRuntime {
 		const reasoning = initialReasoning ?? this.compactionReasoningForSettings(settings);
 		let plan = CompactionAttemptPlan.start({
 			initialReasoning: reasoning,
-			maxProviderAttempts: providerMaxAttempts,
-			maxSchemaRepairAttempts: providerStructuredOutputRepairAttempts,
+			maxProviderAttempts: visitEnd ? 2 : providerMaxAttempts,
+			maxSchemaRepairAttempts: visitEnd ? 0 : providerStructuredOutputRepairAttempts,
 		});
 		for (;;) {
 			const attemptState = plan.request();
@@ -5348,6 +5345,7 @@ export class BotRuntime {
 			}
 			let retryEvent: BotRuntimeEvent | undefined;
 			if (attemptState.retry) {
+				if (Date.now() + attemptState.retry.delayMs >= deadline) throw timeoutError();
 				const retryReason = compactionAttemptRetryReasonEvent(attemptState.retry.reason);
 				retryEvent = this.appendEvent(runId, 'provider_retry', {
 					attempt: attemptState.retry.attempt,
@@ -5401,16 +5399,22 @@ export class BotRuntime {
 				const inferenceAttribution = bot ? this.recordInferenceAttribution(request, bot, runId, attemptSeq, requestContextWindowTokens) : undefined;
 				return { requestId, attemptId, attemptSeq, attemptCreatedAt, inferenceAttribution };
 			};
+			if (visitEnd && !sameCompactionHistory(visitEnd.history, this.activeLoopMessageRows())) throw new CompactionHistoryChangedError();
+			if (Date.now() >= deadline) throw timeoutError();
 			let recorded = quoted ? undefined : recordAttempt();
 			try {
 				if (legacyCost) { legacyCost.providerCalls += 1; legacyCost.usageMissingCalls += 1; }
-				const response = await this.fetchProviderCompactionResponse(
-					requestSettings, endpoint, body, signal, limits, mode, () => {
+				const fetchSummary = (requestSignal: AbortSignal) => this.fetchProviderCompactionResponse(
+					requestSettings, endpoint, body, requestSignal, limits, mode, () => {
 						if (quoted) dispatch.onDispatch();
 						recorded ??= recordAttempt();
 						this.providerProgressCallback(runId)?.();
 					},
 				);
+				if (visitEnd && deadline === Infinity) deadline = Date.now() + visitEndCompactionTimeoutMs;
+				const response = visitEnd
+					? await withAbortableTimeout(signal, deadline - Date.now(), timeoutError, fetchSummary)
+					: await fetchSummary(signal);
 				const { requestId, attemptId, attemptSeq, attemptCreatedAt, inferenceAttribution } = recorded!;
 				this.agentLogStore().recordAttribution(attemptId, inferenceAttribution);
 				if (response.usage && legacyCost) {
@@ -5504,7 +5508,14 @@ export class BotRuntime {
 					// an output-limited batch before sending a smaller request.
 					throw error;
 				}
-				const input = this.compactionAttemptInputForError({
+				if (visitEnd) {
+					if (compactionFailureClass(error) === 'other') throw error;
+					if (!sameCompactionHistory(visitEnd.history, this.activeLoopMessageRows())) throw new CompactionHistoryChangedError();
+				}
+				const input: CompactionAttemptTransitionInput = visitEnd ? {
+					kind: 'transport_error', cause: runtimeErrorCause(error),
+					retry: compactionFailureClass(error) === 'provider' ? routingRetry.retry(error, attemptState.providerAttempt, attemptState.previousRetryKey) : undefined,
+				} : this.compactionAttemptInputForError({
 					attemptState,
 					bot,
 					error,
@@ -8165,6 +8176,40 @@ export class BotRuntime {
 		return this.spotlightTickQueue().receipt(spotlightId, spotlightSnapshotSeenKeys);
 	}
 
+	private async compactAtVisitEnd(
+		bot: RuntimeBotDocument, settings: LocalizedProviderSettings, runId: string, signal: AbortSignal,
+		inputBoundary: CompactionInputBoundary,
+	): Promise<void> {
+		const budgetBot = await this.botWithCurrentRuntimeBudget(bot);
+		const history = this.activeLoopMessageRows();
+		const context = await buildResultRenderContext(this.runDataBindings().BICKR_D1, budgetBot, resultViewsFromRows(history));
+		const window = effectiveContextWindowTokensForModel(settings, effectiveTickSettings(budgetBot.tickSettings).contextWindowTokens);
+		const { tools } = providerToolsForBotRound(budgetBot, settings);
+		const mode = providerCompactionMode(settings);
+		const toolCalls = providerToolCallsForSettings(settings);
+		const calibration = this.textTokenCalibration(settings.model);
+		const rows = this.compactionCandidateRows();
+		const { estimates, contextMessagesBySeq } = this.filteredProviderHistoryRowsForSelection(context, rows, settings, calibration);
+		const limits = this.compactionSummaryLimitsForRows(budgetBot, rows, contextMessagesBySeq, calibration, tools, mode, window, toolCalls);
+		const messages = providerMessagesWithPrefillCompatibility(settings.text, settings,
+			this.activeProviderRequestMessages(context, budgetBot, settings, tools, toolCalls));
+		const { promptTokens } = this.estimateProviderPromptTokens(settings, messages, tools);
+		if (promptTokens <= limits.nextCompactionTokens) return;
+		const selection = this.compactionRowSelectionForEstimatedBudget(context, budgetBot, settings, rows, tools, mode, window, {
+			requireMinimumSelectedTokens: true, olderInput: { ...inputBoundary, runId },
+		});
+		if (!selection.rows.length) return;
+		try {
+			await this.compactLoopMessageRows(context, budgetBot, settings, runId, signal, selection.rows, 'auto', {
+				compactionMaxCharacters: limits.maxLength, compactionMaxCompletionTokens: limits.maxCompletionTokens,
+				estimatedContextTokens: estimates.reduce((total, row) => total + row.contextTokens, 0),
+				estimatedPromptTokens: promptTokens, threshold: limits.nextCompactionTokens, ...compactionSelectionMetrics(selection),
+			}, undefined, undefined, undefined, { kind: 'visit_end', history });
+		} catch (error) {
+			if (!(error instanceof CompactionHistoryChangedError) && compactionFailureClass(error) === 'other') throw error;
+		}
+	}
+
 	private async ensureProviderPromptWithinBudget(
 		bot: RuntimeBotDocument,
 		settings: LocalizedProviderSettings,
@@ -8196,7 +8241,7 @@ export class BotRuntime {
 				this.activeProviderRequestMessages(context, budgetBot, settings, providerTools, providerToolCallsForSettings(settings)),
 			);
 			const limits = providerCompactionSummaryLimitsForChat(
-				budgetBot, requestMessages.slice(1), calibration, providerTools, compactionMode, requestContextWindowTokens,
+				budgetBot, requestMessages.slice(1), calibration, providerTools, compactionMode, requestContextWindowTokens, providerToolCallsForSettings(settings),
 			);
 			const allowedPromptTokens = limits.nextCompactionTokens;
 			const estimate = this.estimateProviderPromptTokens(settings, requestMessages, providerTools);
@@ -8303,11 +8348,7 @@ export class BotRuntime {
 		providerTools: readonly ProviderToolDefinition[] = providerFunctionToolsForBot(bot),
 		toolCalls: BotInferenceToolCalls = 'require',
 	): ChatMessage[] {
-		const baseSystemContent = standardPrompt(bot.text, bot, bot.worldPrompt ?? '', {
-			includeNotesTools: notesEnabled(bot.toolSettings),
-			includePlan: planEnabled(bot.toolSettings),
-		});
-		const systemContent = toolCalls === 'at_will' ? baseSystemContent : appendToolRequirementInstruction(bot.text, baseSystemContent, providerTools);
+		const systemContent = providerLoopSystemInstruction(bot.text, bot, bot.worldPrompt ?? '', providerTools, toolCalls);
 		return [{ role: 'system', content: systemContent }, ...this.providerHistoryMessagesForRows(context, this.activeProviderHistoryLoopMessageRows(), settings)];
 	}
 
@@ -8387,7 +8428,7 @@ export class BotRuntime {
 	private compactionRowSelectionForEstimatedBudget(
 		context: ResultRenderContext,
 		bot: RuntimeBotDocument,
-		settings: Pick<ProviderSettings, 'model' | 'baseUrl'>,
+		settings: Parameters<typeof providerToolCallsForSettings>[0],
 		rows: readonly LoopMessageRow[],
 		providerTools?: ProviderToolDefinition[],
 		mode: ProviderCompactionMode = 'structured_output',
@@ -8395,9 +8436,11 @@ export class BotRuntime {
 		options: {
 			/** How far the ordinary prompt is over its limit. */
 			excessContextTokens?: number;
+			requireMinimumSelectedTokens?: boolean;
 			olderInput?: Readonly<CompactionInputBoundary> & { runId: string };
 		} = {},
 	): RuntimeCompactionSelection {
+		const toolCalls = providerToolCallsForSettings(settings);
 		const calibration = this.textTokenCalibration(settings.model);
 		let { estimates, contextMessagesBySeq } = this.filteredProviderHistoryRowsForSelection(context, rows, settings, calibration);
 		let preferredOlderInput = false;
@@ -8417,10 +8460,11 @@ export class BotRuntime {
 			}
 		}
 		const selectionRows = preferredOlderInput ? estimates.map(({ row }) => row) : rows;
-		const limitTokens = this.compactionPromptTokenLimit(bot, selectionRows, contextMessagesBySeq, calibration, providerTools, mode, contextWindowTokens);
+		const limitTokens = this.compactionPromptTokenLimit(bot, selectionRows, contextMessagesBySeq, calibration, providerTools, mode, contextWindowTokens, toolCalls);
 		const selection = compactionRowSelectionForEstimatedBudget<LoopMessageRow>(estimates, limitTokens, {
+			requireMinimumSelectedTokens: options.requireMinimumSelectedTokens,
 			canIncludeRows: selectedRows =>
-				this.compactionRowsLeaveOutputBudget(bot, selectedRows, contextMessagesBySeq, calibration, providerTools, mode, contextWindowTokens),
+				this.compactionRowsLeaveOutputBudget(bot, selectedRows, contextMessagesBySeq, calibration, providerTools, mode, contextWindowTokens, toolCalls),
 		});
 		if (preferredOlderInput && selection.rows.length === 0) {
 			return this.compactionRowSelectionForEstimatedBudget(context, bot, settings, rows, providerTools, mode, contextWindowTokens, {
@@ -8433,8 +8477,8 @@ export class BotRuntime {
 		const requestMessagesBySeq = withoutServerToolItems(contextMessagesBySeq);
 		const requestFits = (selectedRows: readonly LoopMessageRow[]) => {
 			const requestTokens = estimateChatMessagesTokens(selectedRows.flatMap(row => requestMessagesBySeq.get(row.seq) ?? []), calibration);
-			return requestTokens <= this.compactionPromptTokenLimit(bot, selectedRows, requestMessagesBySeq, calibration, providerTools, mode, contextWindowTokens) &&
-				this.compactionRowsLeaveOutputBudget(bot, selectedRows, requestMessagesBySeq, calibration, providerTools, mode, contextWindowTokens);
+			return requestTokens <= this.compactionPromptTokenLimit(bot, selectedRows, requestMessagesBySeq, calibration, providerTools, mode, contextWindowTokens, toolCalls) &&
+				this.compactionRowsLeaveOutputBudget(bot, selectedRows, requestMessagesBySeq, calibration, providerTools, mode, contextWindowTokens, toolCalls);
 		};
 		const extended = extendedCompactionRows(estimates, selection.rows, options.excessContextTokens ?? 0, requestFits);
 		return { rows: extended, omitServerToolItems: true, requestOverBudget: !requestFits(extended), preferredOlderInput };
@@ -8608,8 +8652,9 @@ export class BotRuntime {
 		providerTools?: ProviderToolDefinition[],
 		mode: ProviderCompactionMode = 'structured_output',
 		contextWindowTokens?: number,
+		toolCalls?: BotInferenceToolCalls,
 	): boolean {
-		const limits = this.compactionSummaryLimitsForRows(bot, rows, requestMessagesBySeq, calibration, providerTools, mode, contextWindowTokens);
+		const limits = this.compactionSummaryLimitsForRows(bot, rows, requestMessagesBySeq, calibration, providerTools, mode, contextWindowTokens, toolCalls);
 		return limits.maxCompletionTokens >= providerCompactionRequiredCompletionTokens(limits);
 	}
 
@@ -8625,12 +8670,13 @@ export class BotRuntime {
 		legacyCost?: LegacyHistoryCost,
 		operation = compactionOperationBudget(),
 		enlargement?: CompactionEnlargementAllowance,
+		policy?: VisitEndCompactionPolicy,
 	): Promise<LoopMessageRow[]> {
 		if (compactionSessionScope.getStore()) return this.compactLoopMessageRowsForSession(context, bot, settings, runId, signal, compacted, mode, metrics, legacyCost, operation, enlargement);
 		const store = this.agentLogStore();
 		const trigger: AgentLogCompactionTrigger = { kind: legacyCost ? 'legacy_forced' : mode === 'manual' ? 'manual' : metrics.allowedPromptTokens !== undefined ? 'admission' : 'visit' };
 		const sessionId = store.startSession(runId, trigger);
-		return compactionSessionScope.run({ id: sessionId }, async () => {
+		return compactionSessionScope.run({ id: sessionId, policy }, async () => {
 			try {
 				const result = await this.compactLoopMessageRowsForSession(context, bot, settings, runId, signal, compacted, mode, metrics, legacyCost, operation, enlargement);
 				const summary = this.state.storage.sql.exec<{ seq: number }>("SELECT seq FROM loop_messages WHERE session_id = ? AND origin = 'compaction' ORDER BY seq DESC LIMIT 1", sessionId).toArray()[0];
@@ -8701,6 +8747,7 @@ export class BotRuntime {
 	): Promise<LoopMessageRow[]> {
 		await this.renewProgressLease(bot.id, runId, signal);
 		const session = compactionSessionScope.getStore();
+		const visitEnd = session?.policy;
 		let candidates = compacted.filter((row) => loopMessageContributesToCompactionProviderInput(row));
 		if (candidates.length === 0) {
 			return [];
@@ -8726,6 +8773,7 @@ export class BotRuntime {
 		const configuredContextWindowTokens = effectiveTickSettings(bot.tickSettings).contextWindowTokens;
 		const requestContextWindowTokens = effectiveContextWindowTokensForModel(settings, configuredContextWindowTokens);
 		const compactionMode = providerCompactionMode(settings);
+		const toolCalls = providerToolCallsForSettings(settings);
 		let compactionReasoning: CompactionAttemptReasoningState | undefined;
 		const historyChanged = () => {
 			const error = new CompactionHistoryChangedError();
@@ -8733,6 +8781,7 @@ export class BotRuntime {
 				...compactionEventPayload, inferenceAttribution: this.eventInferenceAttribution(summaryEvent.seq),
 				status: 'failed', error: error.message, errorKind: error.kind,
 			});
+			else if (visitEnd) this.appendEvent(runId, 'compaction', { status: 'failed', error: error.message, errorKind: error.kind });
 			return error;
 		};
 
@@ -8745,6 +8794,7 @@ export class BotRuntime {
 
 		for (;;) {
 			const active = this.activeLoopMessageRows();
+			if (visitEnd && !sameCompactionHistory(visitEnd.history, active)) throw historyChanged();
 			const candidateSeqs = new Set(candidates.map(row => row.seq));
 			const providerCandidates = active.filter(loopMessageContributesToCompactionProviderInput);
 			const groups = loopMessageCompactionGroups(providerCandidates.map(row => ({ row, contextTokens: 1 })))
@@ -8752,7 +8802,7 @@ export class BotRuntime {
 			const decoded = groups.length ? await prepareCompactionResults(active, context.text.format('result.comment.upthread.incomplete')) : [];
 			if (signal.aborted) throw new TickStoppedError();
 			if (!sameCompactionHistory(active, this.activeLoopMessageRows())) {
-				if (++stalePlans >= maxStaleCompactionPlans) throw historyChanged();
+				if (visitEnd || ++stalePlans >= maxStaleCompactionPlans) throw historyChanged();
 				continue;
 			}
 			const plan = planCompactionRestoration(groups, decoded);
@@ -8779,13 +8829,16 @@ export class BotRuntime {
 			const replacedContextCharacters = chatMessagesCharacterCount(contextMessages);
 			const fallbackPlan = target ? this.prepareCompactionFallback(context, bot, target, groups, active, providerRows, replacedContextCharacters) : undefined;
 			if (!sameCompactionHistory(active, this.activeLoopMessageRows())) {
-				if (++stalePlans >= maxStaleCompactionPlans) throw historyChanged();
+				if (visitEnd || ++stalePlans >= maxStaleCompactionPlans) throw historyChanged();
 				continue;
 			}
 			let normalRefusal: CompactionReasoningRefusalError | undefined;
 			try {
 				compactionReasoning ??= this.compactionReasoningForSettings(settings);
 			} catch (error) {
+				if (visitEnd && error instanceof CompactionReasoningRefusalError) {
+					this.appendEvent(runId, 'compaction', { status: 'failed', error: error.message, errorKind: error.kind });
+				}
 				if (!(error instanceof CompactionReasoningRefusalError) || !enlargement || legacyCost) throw error;
 				if (!target || !fallbackPlan) throw new CompactionFallbackFailure(error, fallback.kind === 'unavailable' ? fallback.afterSwitch ?? 'unavailable' : fallback.kind === 'off' ? 'off' : 'unavailable');
 				normalRefusal = error;
@@ -8800,15 +8853,17 @@ export class BotRuntime {
 				providerTools,
 				compactionMode,
 				requestContextWindowTokens,
+				toolCalls,
 			);
 			const compactionTools = providerCompactionToolsForMode(settings.text, baseLimits, providerTools, compactionMode);
 			const compactionMessages = providerCompactionMessages(settings.text,
 				bot,
 				requestHistory,
 				baseLimits,
-				compactionTools,
+				providerTools,
 				compactionMode,
 				plannedReasoning.selection,
+				toolCalls,
 			);
 			const compactionResponseFormat = providerCompactionResponseFormat(settings.text, baseLimits.maxLength, compactionMode);
 			const overBudgetFallback = metrics.compactionOverBudgetFallback === true;
@@ -8916,7 +8971,7 @@ export class BotRuntime {
 						if (++stalePlans >= maxStaleCompactionPlans) throw historyChanged();
 						continue;
 					}
-					if (isProviderCompactionOutputLimitFailure(error)) {
+					if (!visitEnd && isProviderCompactionOutputLimitFailure(error)) {
 						const reducedRows = reducedCompactionRowsAfterOutputLimit(providerRowEstimates);
 						if (reducedRows.length > 0 && reducedRows.length < providerRows.length) {
 							outputLimitShrinkAttempts += 1;
@@ -8964,7 +9019,7 @@ export class BotRuntime {
 			// The provider call can overlap an owner deleting or restoring old history.
 			// Replan from the current rows before publishing any summary or repairs.
 			if (sameCompactionHistory(active, this.activeLoopMessageRows())) break;
-			if (++stalePlans >= maxStaleCompactionPlans) throw historyChanged();
+			if (visitEnd || ++stalePlans >= maxStaleCompactionPlans) throw historyChanged();
 		}
 		if (!summaryEvent || !compactionEventPayload || !compactionLimits || !response) {
 			throw new Error('Context compaction did not produce a summary event.');
@@ -9113,6 +9168,7 @@ export class BotRuntime {
 		providerTools?: ProviderToolDefinition[],
 		mode: ProviderCompactionMode = 'structured_output',
 		contextWindowTokens?: number,
+		toolCalls?: BotInferenceToolCalls,
 	): ProviderCompactionSummaryLimits {
 		return providerCompactionSummaryLimitsForChat(
 			bot,
@@ -9121,6 +9177,7 @@ export class BotRuntime {
 			providerTools,
 			mode,
 			contextWindowTokens,
+			toolCalls,
 		);
 	}
 
@@ -9147,8 +9204,9 @@ export class BotRuntime {
 		providerTools?: ProviderToolDefinition[],
 		mode: ProviderCompactionMode = 'structured_output',
 		contextWindowTokens?: number,
+		toolCalls?: BotInferenceToolCalls,
 	): number {
-		const limits = this.compactionSummaryLimitsForRows(bot, rows, requestMessagesBySeq, calibration, providerTools, mode, contextWindowTokens);
+		const limits = this.compactionSummaryLimitsForRows(bot, rows, requestMessagesBySeq, calibration, providerTools, mode, contextWindowTokens, toolCalls);
 		return Math.max(1, Math.min(providerCompactionMaxPromptEstimateTokens, limits.compactionInputTokens));
 	}
 

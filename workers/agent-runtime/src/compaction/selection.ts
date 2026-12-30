@@ -37,6 +37,7 @@ export type CompactionRowSelection<Row extends CompactionMessageRow = Compaction
 
 type CompactionSelectionOptions<Row extends CompactionMessageRow = CompactionMessageRow> = {
 	canIncludeRows?: (rows: readonly Row[]) => boolean;
+	requireMinimumSelectedTokens?: boolean;
 };
 
 const compactionOverBudgetFallbackMinSelectedTokens = 1_000;
@@ -86,7 +87,7 @@ export function compactionRowSelectionForEstimatedBudget<Row extends CompactionM
 		selectedTokens = nextTokens;
 	}
 	return {
-		rows: rowsOf(selected),
+		rows: options.requireMinimumSelectedTokens && selectedTokens < compactionOverBudgetFallbackMinSelectedTokens ? [] : rowsOf(selected),
 		overBudgetFallback: false,
 	};
 }

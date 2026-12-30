@@ -90,7 +90,7 @@ function harness(summaryLength: number | ((send: number) => number) = 400, conte
 	const enlargement = { remaining: 3 };
 	return {
 		participant, runtime, compactions, charactersToGoOverBudgetBy,
-		admit: (runId = visit) => runtime.ensureProviderPromptWithinBudget(participant, settings, runId, signal, tools, enlargement, inputBoundary),
+		visitEnd: () => runtime.compactAtVisitEnd(participant, settings, visit, signal, inputBoundary),		admit: (runId = visit) => runtime.ensureProviderPromptWithinBudget(participant, settings, runId, signal, tools, enlargement, inputBoundary),
 		loop: (runId = visit, mode: 'normal' | 'spotlight' = 'normal') =>
 			runtime.runProviderLoop(participant, settings, runId, [], { mode, signal }, enlargement, { seenThroughSeq: 0 }),
 	};
@@ -112,6 +112,18 @@ function expectFailedRepairsWithoutPause() {
 		expect.objectContaining({ kind: 'succeeded' }),
 	]);
 }
+
+it('selects an older whole group at visit end even if it cannot cover the full deficit', async () => {
+	const older = oldReply('Older conversation', 6_000);
+	const { compactions, charactersToGoOverBudgetBy, visitEnd } = harness();
+	const fresh = input('The next thought is still uncovered.', charactersToGoOverBudgetBy(3_000));
+	await visitEnd();
+	expect(compactions).toHaveLength(1);
+	expect(contents(compactions[0]!)).toContain('Older conversation');
+	expect(contents(compactions[0]!)).not.toContain('The next thought');
+	expect(retired(older)).toBe(true);
+	expect(retired(fresh)).toBe(false);
+});
 
 it.each([
 	{ name: 'preserves the new Spotlight injection when a short summary is enough', reductionFailure: false },

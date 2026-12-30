@@ -13,7 +13,7 @@ import { RunLiveness, runInactivityMs } from '../workers/agent-runtime/src/runti
 import { botText, type BotText } from '../workers/agent-runtime/src/localization';
 import type { BotInferenceSubmissionMessage, BotRuntimeEvent, BotRuntimeEventType, BotRuntimeStatus } from '@bickr/shared/model';
 import type { AdmittedTick, RuntimeBotDocument, TickOptions, TickRunResult } from '../workers/agent-runtime/src/types';
-import { PersistentCompactionReductionFailureError, ProviderCompactionOutputLimitError, ProviderOutputLimitError } from '../workers/agent-runtime/src/errors';
+import { PersistentCompactionReductionFailureError, ProviderCompactionOutputLimitError, ProviderOutputLimitError, ProviderRequestError } from '../workers/agent-runtime/src/errors';
 import { handleAgentRuntimeRequest } from '../workers/agent-runtime/src/routes';
 import { recordD1Calls } from './helpers/d1-call-boundary';
 import { d1OverloadMessage } from './helpers/visit-recorder';
@@ -225,7 +225,7 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 		await runInDurableObject(stub, (_, state) => expect(new RunLiveness(state.storage).read()).toBeNull());
 	});
 
-	it('finalizes after a large last tool result without sending a summary', async () => {
+	it('completes the visit after a rejected summary and keeps a thought pending', async () => {
 		const { bot, stub, runId } = await running('last-large-result');
 		const document = await botById(testEnv.BICKR_KV, testEnv.BICKR_D1, bot.id);
 		const text = botText('en');
@@ -233,7 +233,8 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 		await runInDurableObject(stub, async (instance, state) => {
 			const runtime = instance as unknown as InspectRuntime & {
 				appendLoopMessage(context: typeof testResultContext, run: string, message: BotInferenceSubmissionMessage, origin: 'provider_response' | 'tool_result'): { seq: number };
-				compactLoopMessageRows(): Promise<unknown>;
+				fetchProviderCompactionResponse(): Promise<unknown>;
+				injectThought(text: string): { kind: string };
 			};
 			const provider = vi.spyOn(runtime, 'runProviderLoop').mockImplementationOnce(async () => {
 				runtime.appendLoopMessage(testResultContext, runId, {
@@ -243,14 +244,22 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 					{ ...resultViewBase(text, document.createdAt), kind: 'read_note', id: 'last', content: 'Large last result. '.repeat(14_000), links: [] }), 'tool_result');
 				return { toolCallCount: 1, spotlightMutationCount: 0, logOffCalled: false };
 			});
-			const summarize = vi.spyOn(runtime, 'compactLoopMessageRows').mockRejectedValue(new Error('Unexpected visit-end summary'));
+			const summarize = vi.spyOn(runtime, 'fetchProviderCompactionResponse').mockImplementation(async () => {
+				expect(runtime.injectThought('An owner thought for the next visit').kind).toBe('created');
+				throw new ProviderRequestError(402, 'fixture', 'https://provider.test/v1', 'Insufficient credits');
+			});
 			try {
 				expect(await runtime.runAdmittedTick(bot.id, 'manual', {}, {
 					bot: participant,
 					providerSettings: { text, apiKey: 'fixture', baseUrl: 'https://provider.test/v1', model: 'fixture', toolCalls: 'at_will', temperature: 0.2 },
 					runId, abortController: runtime.activeAbortController!, mode: 'normal', setupMode: 'continuation',
 				})).toMatchObject({ status: 'completed' });
-				expect(summarize).not.toHaveBeenCalled();
+				expect(summarize).toHaveBeenCalledTimes(1);
+				expect(await runtime.readStatus(bot.id)).toMatchObject({ enabled: true });
+				expect(state.storage.sql.exec("SELECT seq FROM events WHERE run_id = ? AND type = 'tick_failed'", runId).toArray()).toHaveLength(0);
+				expect(state.storage.sql.exec<{ payload_json: string }>("SELECT payload_json FROM events WHERE run_id = ? AND type = 'compaction' ORDER BY seq DESC LIMIT 1", runId).one().payload_json).toContain('"status":"failed"');
+				expect(state.storage.sql.exec<{ outcome_json: string }>('SELECT outcome_json FROM compaction_sessions').one().outcome_json).toContain('"kind":"failed"');
+				expect(state.storage.sql.exec<{ text: string }>('SELECT text FROM injections WHERE consumed_at IS NULL').toArray()).toContainEqual({ text: 'An owner thought for the next visit' });
 				expect(state.storage.sql.exec("SELECT seq FROM loop_messages WHERE run_id = ? AND origin = 'tool_result' AND compacted_by IS NULL", runId).toArray()).toHaveLength(1);
 				expect(state.storage.sql.exec("SELECT seq FROM events WHERE run_id = ? AND type = 'tick_completed'", runId).toArray()).toHaveLength(1);
 			} finally {
@@ -258,6 +267,9 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 				provider.mockRestore();
 			}
 		});
+		const notice = await testEnv.BICKR_D1.prepare('SELECT body FROM human_notifications WHERE event_key = ?')
+			.bind(`bot_runtime_failed:${bot.id}:${runId}`).first();
+		expect(notice).toBeNull();
 	});
 
 	it.each([
