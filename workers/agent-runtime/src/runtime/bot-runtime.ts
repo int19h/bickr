@@ -1,3 +1,4 @@
+import { readEventJson, readEventRow, readStoredJson, writeStoredJson } from './stored-json';
 import { compactionFallbackLimits } from '@bickr/shared/compaction-fallback';
 import { compactionFailureClass, fallbackDispatchAvailable, quotedCompactionHistory, type FallbackDispatchBudget } from '../compaction/fallback';
 import { CompactionFallbackFailure } from '../errors';
@@ -1988,8 +1989,15 @@ type PendingProviderTool = LegacyPendingProviderTool & (
 	| { kind: 'legacy_single_call' }
 ) & { instructionLocale: InstructionLocale; stage: ToolDispatchStage; mutationIdentity?: MutationIdentity };
 
-function pendingToolFromStoredRow(row: { key: string; value_json: string }): PendingProviderTool {
-	const value = JSON.parse(row.value_json) as PendingProviderTool;
+function pendingToolFromStoredRow(sql: SqlStorage, row: { key: string; value_json: string }): PendingProviderTool {
+	const full = readStoredJson(sql, row.value_json);
+	const value = JSON.parse(full) as PendingProviderTool;
+	if (full !== row.value_json) {
+		// Dispatch and mutation updates amend only the journal header.
+		const header = JSON.parse(row.value_json) as Pick<PendingProviderTool, 'stage' | 'mutationIdentity'>;
+		value.stage = header.stage;
+		value.mutationIdentity = header.mutationIdentity;
+	}
 	if (row.key === 'pending_tool_v3') {
 		if (!isInstructionLocale(value.instructionLocale) || (value.stage !== 'prepared' && value.stage !== 'reading' && value.stage !== 'dispatched')) {
 			throw new Error('Invalid pending tool journal language or stage.');
@@ -2346,7 +2354,7 @@ export class BotRuntime {
 			.toArray();
 		const latestSummary = this.latestCompactionSummary();
 		const selfBotId = this.botIdForStartupDiagnostics() ?? undefined;
-		const activity = rows.map((row) => truncateForContext(runtimeContextLine(row, selfBotId), 500)).join('\n');
+		const activity = rows.map((row) => truncateForContext(runtimeContextLine(readEventRow(this.state.storage.sql, row), selfBotId), 500)).join('\n');
 		const summary = storedMemorySummary(
 			[latestSummary.trim(), activity.trim() ? botText('en').format('compaction.legacy.preface', { history: activity.trim() }) : '']
 				.filter(Boolean)
@@ -2355,11 +2363,13 @@ export class BotRuntime {
 		if (summary) {
 			const message = { role: 'assistant' as const, content: summary };
 			const messageJson = JSON.stringify(message);
-			this.state.storage.sql.exec(
-				`INSERT INTO loop_messages (position, run_id, role, message_json, origin, status, token_estimate, created_at)
-					VALUES (1, 'legacy-migration', 'assistant', ?, 'legacy_migration', 'complete', ?, ?)`,
-				messageJson, estimateTextTokens(messageJson), rows[0]?.created_at ?? new Date().toISOString(),
-			);
+			writeStoredJson(this.state.storage, messageJson, {}, stored => {
+				this.state.storage.sql.exec(
+					`INSERT INTO loop_messages (position, run_id, role, message_json, origin, status, token_estimate, created_at)
+						VALUES (1, 'legacy-migration', 'assistant', ?, 'legacy_migration', 'complete', ?, ?)`,
+					stored, estimateTextTokens(messageJson), rows[0]?.created_at ?? new Date().toISOString(),
+				);
+			});
 			const seq = this.state.storage.sql.exec<{ seq: number }>('SELECT last_insert_rowid() AS seq').one().seq;
 			this.recordLoopMessageLog(seq, 'message', messageJson);
 		}
@@ -2387,15 +2397,17 @@ export class BotRuntime {
 				}
 				if (operation.kind === 'update') {
 					const messageJson = JSON.stringify(operation.message);
-					this.state.storage.sql.exec(
-						`UPDATE loop_messages
-						 SET message_json = ?, token_estimate = ?
-						 WHERE seq = ?
-						   AND deleted_at IS NULL`,
-						messageJson,
-						estimateLoopMessageTokens(operation.message),
-						operation.seq,
-					);
+					writeStoredJson(this.state.storage, messageJson, {}, stored => {
+						this.state.storage.sql.exec(
+							`UPDATE loop_messages
+							 SET message_json = ?, token_estimate = ?
+							 WHERE seq = ?
+							   AND deleted_at IS NULL`,
+							stored,
+							estimateLoopMessageTokens(operation.message),
+							operation.seq,
+						);
+					});
 					continue;
 				}
 			}
@@ -2444,7 +2456,7 @@ export class BotRuntime {
 			return null;
 		}
 		try {
-			return stringValue(runtimeRecord(JSON.parse(row.payload_json) as unknown).botId) ?? null;
+			return stringValue(runtimeRecord(JSON.parse(readEventJson(this.state.storage.sql, row.payload_json)) as unknown).botId) ?? null;
 		} catch {
 			return null;
 		}
@@ -2479,12 +2491,16 @@ export class BotRuntime {
 		if (!this.state) {
 			return;
 		}
+		this.writeRuntimeState(key, JSON.stringify(value));
+	}
+
+	private writeRuntimeState(key: string, json: string): void {
 		this.state.storage.sql.exec(
 			`INSERT INTO runtime_state (key, value_json)
 			 VALUES (?, ?)
 			 ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json`,
 			key,
-			JSON.stringify(value),
+			json,
 		);
 	}
 
@@ -3557,7 +3573,9 @@ export class BotRuntime {
 			toolCall: toolCallForHistory(toolCall), args: pendingToolArgsForHistory(toolCall.function.name, args),
 			assistant: { ...assistant, tool_calls: undefined }, assistantSeq, requestId: request.id, requestEventSeq: request.eventSeq,
 		} satisfies PendingProviderTool;
-		this.setRuntimeState('pending_tool_v3', persisted);
+		writeStoredJson(this.state.storage, JSON.stringify(persisted), {
+			runId, stage: persisted.stage, toolCall: { id: toolCall.id }, requestId: request.id, requestEventSeq: request.eventSeq,
+		}, stored => this.writeRuntimeState('pending_tool_v3', stored));
 	}
 
 	private markPendingToolDispatched(runId: string, toolCallId: string): void {
@@ -3582,14 +3600,14 @@ export class BotRuntime {
 	private settlePendingTool(context: ResultRenderContext, runId: string): void {
 		const row = this.state.storage.sql.exec<{ key: string; value_json: string }>(`SELECT key, value_json FROM runtime_state WHERE key IN ('pending_tool_v1', 'pending_tool_v2', 'pending_tool_v3') AND json_extract(value_json, '$.runId') = ? ORDER BY key DESC LIMIT 1`, runId).toArray()[0];
 		if (this.agentLogStore().responsePublication(runId)) {
-			this.settleResponsePublication(context, runId, row ? pendingToolFromStoredRow(row) : null);
+			this.settleResponsePublication(context, runId, row ? pendingToolFromStoredRow(this.state.storage.sql, row) : null);
 			return;
 		}
 		if (!row) return;
 		// One compatibility adapter consumes old journals. Old requests used English.
 		// The same adapter accepts old v3 journals without request references.
 		// After the fleet sweep settles old journals, advance schemaVersion to 2 and remove these cases.
-		const pending = pendingToolFromStoredRow(row);
+		const pending = pendingToolFromStoredRow(this.state.storage.sql, row);
 		const text = context.text;
 		const settlement = interruptedToolSettlement(text, pending.toolCall.function.name, pending.stage);
 		const outcome = settlement.result;
@@ -3677,7 +3695,7 @@ export class BotRuntime {
 			`SELECT * FROM events WHERE run_id = ? AND type IN ('tick_completed', 'tick_failed', 'tick_stopped') ORDER BY seq DESC LIMIT 1`, runId,
 		).toArray()[0];
 		if (!row) return;
-		const payload = runtimeRecord(JSON.parse(row.payload_json));
+		const payload = runtimeRecord(JSON.parse(readEventJson(this.state.storage.sql, row.payload_json)));
 		this.amendEventDiagnostic(row, payload, operation, runtimeErrorCause(error));
 	}
 
@@ -5115,7 +5133,7 @@ export class BotRuntime {
 	): void {
 		// Capture the active call before the first paired result clears its journal.
 		const row = this.state.storage.sql.exec<{ key: string; value_json: string }>("SELECT key, value_json FROM runtime_state WHERE key IN ('pending_tool_v1', 'pending_tool_v2', 'pending_tool_v3') AND json_extract(value_json, '$.runId') = ? ORDER BY key DESC LIMIT 1", runId).toArray()[0];
-		const pending = row ? pendingToolFromStoredRow(row) : undefined;
+		const pending = row ? pendingToolFromStoredRow(this.state.storage.sql, row) : undefined;
 		for (const toolCall of toolCalls) {
 			if (!pendingToolCallIds.has(toolCall.id)) {
 				continue;
@@ -7252,10 +7270,11 @@ export class BotRuntime {
 		if (this.runtimeStorageClearedAt || !failures.length || !result.displayEventSeq) return;
 		const row = this.state.storage.sql.exec<RuntimeRow>('SELECT * FROM events WHERE seq = ? AND run_id = ?', result.displayEventSeq, runId).toArray()[0];
 		if (!row) return;
-		let payload = runtimeRecord(JSON.parse(row.payload_json));
+		let payload = runtimeRecord(JSON.parse(readEventJson(this.state.storage.sql, row.payload_json)));
 		for (const failure of failures) {
 			this.amendEventDiagnostic(row, payload, failure.operation, failure.cause);
-			payload = runtimeRecord(JSON.parse(this.state.storage.sql.exec<{ payload_json: string }>('SELECT payload_json FROM events WHERE seq = ?', row.seq).one().payload_json));
+			const updated = this.state.storage.sql.exec<{ payload_json: string }>('SELECT payload_json FROM events WHERE seq = ?', row.seq).one();
+			payload = runtimeRecord(JSON.parse(readEventJson(this.state.storage.sql, updated.payload_json)));
 		}
 	}
 
@@ -7308,7 +7327,7 @@ export class BotRuntime {
 						 WHERE type = 'tool_result'
 						 ORDER BY seq DESC`,
 					)
-					.toArray(),
+					.toArray().map(row => readEventRow(this.state.storage.sql, row)),
 			setLastSuccessfulLogOffSeq: (seq) => this.setLastSuccessfulLogOffSeq(seq, 'tool_result'),
 			listNotes: (cursor, limit, links, unknownFilters, includePlan) => this.notes.list(cursor, limit, links, unknownFilters, includePlan),
 			readNote: (id) => this.notes.read(bot.text, id, bot.id),
@@ -7780,7 +7799,7 @@ export class BotRuntime {
 				lastLogOffSeq,
 			)
 			.toArray();
-		return rows.filter((row) => successfulToolResultPayload(runtimeRecord(JSON.parse(row.payload_json)))).length;
+		return rows.filter((row) => successfulToolResultPayload(runtimeRecord(JSON.parse(readEventJson(this.state.storage.sql, row.payload_json))))).length;
 	}
 
 	private successfulMutatingToolCallSinceLastLogOff(): boolean {
@@ -7799,7 +7818,7 @@ export class BotRuntime {
 			)
 			.toArray();
 		return rows.some((row) => {
-			const payload = runtimeRecord(JSON.parse(row.payload_json));
+			const payload = runtimeRecord(JSON.parse(readEventJson(this.state.storage.sql, row.payload_json)));
 			return successfulToolResultPayload(payload) && mutableToolNames.has(canonicalToolName(stringValue(payload.name) ?? ''));
 		});
 	}
@@ -7822,7 +7841,7 @@ export class BotRuntime {
 			.toArray();
 		return rows.some((row) => {
 			try {
-				return providerToolCallDropPayloadHasReason(runtimeRecord(JSON.parse(row.payload_json)), 'premature_log_off');
+				return providerToolCallDropPayloadHasReason(runtimeRecord(JSON.parse(readEventJson(this.state.storage.sql, row.payload_json))), 'premature_log_off');
 			} catch {
 				return false;
 			}
@@ -7896,7 +7915,7 @@ export class BotRuntime {
 				)
 				.toArray();
 			for (const row of rows) {
-				const payload = runtimeRecord(JSON.parse(row.payload_json));
+				const payload = runtimeRecord(JSON.parse(readEventJson(this.state.storage.sql, row.payload_json)));
 				if (canonicalToolName(stringValue(payload.name) ?? '') === 'log_off' && successfulToolResultPayload(payload)) {
 					return row.seq;
 				}
@@ -9307,7 +9326,9 @@ export class BotRuntime {
 			if (content === undefined) continue;
 			const message = { ...repair.message, content };
 			const json = JSON.stringify(message);
-			this.state.storage.sql.exec('UPDATE loop_messages SET message_json = ?, token_estimate = ? WHERE seq = ?', json, estimateLoopMessageTokens(message), row.seq);
+			writeStoredJson(this.state.storage, json, {}, stored => {
+				this.state.storage.sql.exec('UPDATE loop_messages SET message_json = ?, token_estimate = ? WHERE seq = ?', stored, estimateLoopMessageTokens(message), row.seq);
+			});
 			this.recordLoopMessageLog(row.seq, 'message', json);
 			this.recordLoopMessageLog(row.seq, 'tool_result', content);
 		}

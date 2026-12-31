@@ -1,3 +1,4 @@
+import { readEventJson, readMessageRow, unicodeBoundary, writeStoredJson } from './stored-json';
 import { estimateLoopMessageTokens } from './loop-message-tokens';
 import { readableReasoningFormat } from '@bickr/shared/model';
 import { AgentLogStore } from './agent-log-store';
@@ -202,13 +203,15 @@ export class RuntimeMessageStore {
 			`SELECT * FROM loop_messages WHERE deleted_at IS NULL AND compacted_by IS NULL
 			 AND (position > ? OR (position = ? AND seq > ?)) ORDER BY position, seq LIMIT ?`,
 			row.position, row.position, row.seq, calls.length + runtimeDiagnosticLoopMessageRetentionCount + 1,
-		).toArray().map(row => loopMessageFromRow(row, context)).filter((item) => loopMessageContributesToProviderHistory(item.origin, item.message));
+		).toArray().map(row => loopMessageFromRow(readMessageRow(this.storage.sql, row), context)).filter((item) => loopMessageContributesToProviderHistory(item.origin, item.message));
 		if (following.length !== calls.length || following.some((item, index) => item.role !== 'tool' || item.message.tool_call_id !== calls[index]?.id)) {
 			throw new Error('Provider response results must remain contiguous when extending their group.');
 		}
 		const updated = { ...message.message, tool_calls: [...calls, ...extension.calls] };
 		const json = JSON.stringify(updated);
-		this.storage.sql.exec(`UPDATE loop_messages SET message_json = ?, token_estimate = ? WHERE seq = ?`, json, estimateLoopMessageTokens(updated), row.seq);
+		writeStoredJson(this.storage, json, {}, stored => {
+			this.storage.sql.exec('UPDATE loop_messages SET message_json = ?, token_estimate = ? WHERE seq = ?', stored, estimateLoopMessageTokens(updated), row.seq);
+		});
 		this.recordLoopMessageLog(row.seq, 'message', json);
 		return { ...message, message: updated, tokenEstimate: estimateLoopMessageTokens(updated) };
 	}
@@ -235,22 +238,28 @@ export class RuntimeMessageStore {
 		const tokenEstimate = view ? estimateTextTokens(renderToolResultView(view, context)) : estimateLoopMessageTokens(input.message);
 		const position = input.position ?? this.nextLoopMessagePosition();
 		const displayEvent = this.loopMessageDisplayEventRow(input.displayEventSeq);
-		this.storage.sql.exec(
-			`INSERT INTO loop_messages (position, run_id, role, message_json, tool_result_view_json, tool_result_view_version, origin, status, token_estimate, stream_seq, display_event_seq, compacted_by, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
-			position,
-			input.runId,
-			input.message.role,
-			messageJson,
-			viewJson,
-			view?.schemaVersion ?? null,
-			input.origin,
-			input.status ?? null,
-			tokenEstimate,
-			input.streamSeq ?? null,
-			displayEvent.display_event_seq,
-			now,
-		);
+		const insert = (stored: string, storedView: string | null) => {
+			this.storage.sql.exec(
+				`INSERT INTO loop_messages (position, run_id, role, message_json, tool_result_view_json, tool_result_view_version, origin, status, token_estimate, stream_seq, display_event_seq, compacted_by, created_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?)`,
+				position,
+				input.runId,
+				input.message.role,
+				stored,
+				storedView,
+				view?.schemaVersion ?? null,
+				input.origin,
+				input.status ?? null,
+				tokenEstimate,
+				input.streamSeq ?? null,
+				displayEvent.display_event_seq,
+				now,
+			);
+		};
+		writeStoredJson(this.storage, messageJson, {}, stored => {
+			if (viewJson === null) insert(stored, null);
+			else writeStoredJson(this.storage, viewJson, {}, storedView => insert(stored, storedView));
+		});
 		const seq = this.storage.sql.exec<{ seq: number }>(`SELECT last_insert_rowid() AS seq`).one().seq;
 		const log = new AgentLogStore(this.storage);
 		log.writeAuthor(seq, input.origin, input.message.role, input.source);
@@ -297,7 +306,7 @@ export class RuntimeMessageStore {
 				   AND m.deleted_at IS NULL
 				 ORDER BY m.position ASC, m.seq ASC`,
 			)
-			.toArray();
+			.toArray().map(row => readMessageRow(this.storage.sql, row));
 	}
 
 	softDeleteLoopMessage(seq: number, deletedAt = new Date().toISOString()): { row: LoopMessageRow; deletedAt: string } | null {
@@ -467,7 +476,7 @@ export class RuntimeMessageStore {
 						...params,
 						limit,
 					)
-					.toArray();
+					.toArray().map(row => readMessageRow(this.storage.sql, row));
 			}
 			return this.storage.sql
 				.exec<LoopMessageRow>(
@@ -482,7 +491,7 @@ export class RuntimeMessageStore {
 					 ${afterSeq > 0 ? 'LIMIT 2000' : ''}`,
 					...params,
 				)
-				.toArray();
+				.toArray().map(row => readMessageRow(this.storage.sql, row));
 		}
 		return this.storage.sql
 			.exec<LoopMessageRow>(
@@ -497,7 +506,7 @@ export class RuntimeMessageStore {
 				 ORDER BY m.position ASC, m.seq ASC`,
 				sourceCompactionSeq,
 			)
-			.toArray();
+			.toArray().map(row => readMessageRow(this.storage.sql, row));
 	}
 
 	latestActiveLoopCompactionBoundary(): { messageSeq: number; requestSeq: number; created_at: string } | null {
@@ -560,7 +569,7 @@ export class RuntimeMessageStore {
 				 LIMIT 1`,
 				seq,
 			)
-			.toArray()[0];
+			.toArray().map(row => readMessageRow(this.storage.sql, row))[0];
 	}
 
 	recordLoopMessageLog(messageSeq: number, kind: BotLoopMessageLogKind, text: string): void {
@@ -629,7 +638,7 @@ export class RuntimeMessageStore {
 		return {
 			display_event_seq: row.seq,
 			display_event_type: row.type,
-			display_event_payload_json: row.payload_json,
+			display_event_payload_json: readEventJson(this.storage.sql, row.payload_json),
 		};
 	}
 
@@ -1257,12 +1266,6 @@ function commonPrefixLength(left: string, right: string): number {
 		index += 1;
 	}
 	return unicodeBoundary(left, index);
-}
-
-function unicodeBoundary(text: string, offset: number): number {
-	const previous = text.charCodeAt(offset - 1);
-	const next = text.charCodeAt(offset);
-	return previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff ? offset - 1 : offset;
 }
 
 function chunkText(text: string, chunkLength: number): string[] {

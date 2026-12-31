@@ -480,7 +480,8 @@ describe('comment reads with reply context', () => {
 			const updated = { content, status: 'interrupted' };
 			events.replaceEventPayload(event, updated);
 			const stored = storage.sql.exec<{ payload_json: string }>('SELECT payload_json FROM events WHERE seq = ?', event.seq).one();
-			expect(JSON.parse(stored.payload_json)).toEqual(updated);
+			expect(stored.payload_json.length).toBeLessThan(storedReadViewByteLimit);
+			expect(events.eventsAfter(0)[0]?.payload).toEqual(updated);
 			const row = messages.appendLoopMessage(testResultContext, 'size', { role: 'assistant', content }, 'provider_response');
 			expect(JSON.parse(messages.loopMessageRow(row.seq)!.message_json).content).toBe(content);
 		} finally { storage.database.close(); }

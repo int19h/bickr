@@ -1,3 +1,4 @@
+import { fitsInline, initializeStoredJson, readStoredJson, storedJsonSchema, unicodeBoundary, writeStoredJson } from './stored-json';
 import { attemptAttribution, attemptMessages, attemptUsage, type AttemptUsageRow } from './agent-log-attempt-details';
 import { agentLogReasoningDetailKey, type AgentLogPartialResponse, type AgentLogStreamDelta, type AgentLogReasoningPart, type InferenceAttribution } from '@bickr/shared/model';
 import { logFailure, logAttemptOutcome, readLogAttemptOutcome, readLogAttemptKind, readLogFailure, readLogCompactionOutcome, logAuthor, logCompactionOutcome, logToolDelta, logTrigger, logPartial, logStreamDelta, storedLogValue } from './agent-log-codecs';
@@ -31,6 +32,7 @@ import type { ProviderReasoningWriter } from '../types';
 // Restored-history links share the shorter of their session and history row's
 // lifetime; session deletion and physical message deletion remove their links.
 export const agentLogSchema = `
+${storedJsonSchema}
 CREATE TABLE IF NOT EXISTS inference_requests (
  id TEXT PRIMARY KEY, run_id TEXT NOT NULL, event_seq INTEGER NOT NULL,
  purpose TEXT NOT NULL CHECK(purpose IN ('loop', 'compaction')), state TEXT NOT NULL CHECK(state IN ('pending', 'succeeded', 'failed')), position REAL NOT NULL,
@@ -78,13 +80,6 @@ const partialFlushBytes = 4_096;
 const partialFlushMs = 1_000;
 type PartialText = AgentLogPartialResponse;
 type LiveAttempt = { requestId: string; attemptId: number; text: PartialText; reasoningSlots: Map<string, number>; unflushedBytes: number; flushedAt: number; revision: number };
-
-// SQLite encodes strings as UTF-8. Keep both halves of each surrogate pair together.
-function textBoundary(text: string, offset: number): number {
-	const previous = text.charCodeAt(offset - 1);
-	const next = text.charCodeAt(offset);
-	return previous >= 0xd800 && previous <= 0xdbff && next >= 0xdc00 && next <= 0xdfff ? offset - 1 : offset;
-}
 
 export function agentLogFailure(error: unknown): AgentLogFailure {
 	if (error instanceof CompactionFallbackFailure) {
@@ -141,6 +136,7 @@ export class AgentLogStore {
 
 	initialize(): void {
 		for (const statement of agentLogSchema.split(';')) if (statement.trim()) this.storage.sql.exec(statement);
+		initializeStoredJson(this.storage.sql);
 		const attemptColumns = new Set(this.storage.sql.exec<{ name: string }>('PRAGMA table_info(inference_attempts)').toArray().map(row => row.name));
 		for (const [name, type] of [['usage_id', 'INTEGER'], ['attribution_json', 'TEXT']] as const) if (!attemptColumns.has(name)) this.storage.sql.exec(`ALTER TABLE inference_attempts ADD COLUMN ${name} ${type}`);
 		this.storage.sql.exec('CREATE UNIQUE INDEX IF NOT EXISTS inference_attempts_usage ON inference_attempts(usage_id)');
@@ -177,7 +173,7 @@ export class AgentLogStore {
 			const baseText = base && this.deltaDepth(base.id) < agentLogDeltaDepthLimit ? this.body(base.id) : null;
 			let prefix = 0;
 			if (baseText !== null) while (prefix < body.length && prefix < baseText.length && body[prefix] === baseText[prefix]) prefix++;
-			prefix = textBoundary(body, prefix);
+			prefix = unicodeBoundary(body, prefix);
 			const useBase = base && baseText !== null && prefix > 64;
 			const attempt = this.storage.sql.exec<{ id: number }>(`INSERT INTO inference_attempts(request_id, event_seq, started_at, base_id, prefix_length) VALUES (?, COALESCE(?, (SELECT event_seq FROM inference_requests WHERE id = ?)), ?, ?, ?) RETURNING id`, requestId, eventSeq ?? null, requestId, startedAt, useBase ? base.id : null, useBase ? prefix : 0).one().id;
 			this.writeChunks(attempt, useBase ? body.slice(prefix) : body);
@@ -192,7 +188,7 @@ export class AgentLogStore {
 		this.storage.sql.exec('DELETE FROM inference_body_chunks WHERE attempt_id = ? AND kind = ?', attemptId, kind);
 		let index = 0;
 		for (let offset = 0; offset < text.length;) {
-			const end = textBoundary(text, Math.min(text.length, offset + chunkLength));
+			const end = unicodeBoundary(text, Math.min(text.length, offset + chunkLength));
 			this.storage.sql.exec('INSERT INTO inference_body_chunks(attempt_id, kind, chunk_index, text) VALUES (?, ?, ?, ?)', attemptId, kind, index++, text.slice(offset, end));
 			offset = end;
 		}
@@ -236,7 +232,10 @@ export class AgentLogStore {
 			this.writeChunks(attemptId, JSON.stringify(stored), 'outcome');
 			// Keep the small failure projection with the metadata so page reads skip the rejected text.
 			const failure = 'rejectedResponse' in stored ? logFailure(stored) : undefined;
-			this.storage.sql.exec('UPDATE inference_attempts SET outcome_json = ? WHERE id = ?', JSON.stringify({ kind: outcome.kind, failure, ...(responseModel ? { responseModel } : {}) }), attemptId);
+			const metadata = JSON.stringify({ kind: outcome.kind, failure, ...(responseModel ? { responseModel } : {}) });
+			// Summaries already fall back to the full chunks when the projection is absent.
+			this.storage.sql.exec('UPDATE inference_attempts SET outcome_json = ? WHERE id = ?',
+				fitsInline(metadata) ? metadata : JSON.stringify({ kind: outcome.kind, responseModel }), attemptId);
 			this.forgetAttempt(attemptId);
 		});
 	}
@@ -549,10 +548,8 @@ export class AgentLogStore {
 		this.assertCanWrite();
 		for (const row of this.storage.sql.exec<{ id: string }>("SELECT id FROM inference_requests WHERE run_id = ? AND state = 'pending' ORDER BY created_at LIMIT 100", runId).toArray()) {
 			const attempt = this.latestAttempt(row.id);
-			if (attempt !== null) {
-				this.flushAttempt(attempt);
-				this.storage.sql.exec('UPDATE inference_attempts SET outcome_json = ? WHERE id = ? AND outcome_json IS NULL', JSON.stringify(logAttemptOutcome(failure)), attempt);
-				this.forgetAttempt(attempt);
+			if (attempt !== null && this.storage.sql.exec('SELECT id FROM inference_attempts WHERE id = ? AND outcome_json IS NULL', attempt).toArray().length) {
+				this.settle(attempt, failure);
 			}
 			this.finish(row.id, 'failed');
 		}
@@ -582,25 +579,28 @@ export class AgentLogStore {
 			const summaries = this.storage.sql.exec<{ seq: number }>("SELECT seq FROM loop_messages WHERE session_id = ? AND origin = 'compaction' ORDER BY position, seq LIMIT 1000", id).toArray();
 			if (summaries.length) outcome = { kind: 'partial', summarySeqs: summaries.map(row => row.seq), failedBatchCount: 1, error: outcome.error };
 		}
-		if (outcome.kind === 'succeeded' || outcome.kind === 'partial') {
-			const summarySeq = this.completedAnchor(id);
-			if (summarySeq === null) throw new RepositoryError('conflict', 'The compaction summary is not retained.', 409);
-			this.storage.sql.exec('UPDATE compaction_sessions SET outcome_json = ?, anchor_seq = ? WHERE id = ?', JSON.stringify(logCompactionOutcome(outcome)), summarySeq, id);
-		} else {
-			this.storage.sql.exec('UPDATE compaction_sessions SET outcome_json = ? WHERE id = ?', JSON.stringify(logCompactionOutcome(outcome)), id);
-		}
+		const stored = logCompactionOutcome(outcome);
+		writeStoredJson(this.storage, JSON.stringify(stored), { kind: stored.kind }, json => {
+			if (stored.kind === 'succeeded' || stored.kind === 'partial') {
+				const summarySeq = this.completedAnchor(id);
+				if (summarySeq === null) throw new RepositoryError('conflict', 'The compaction summary is not retained.', 409);
+				this.storage.sql.exec('UPDATE compaction_sessions SET outcome_json = ?, anchor_seq = ? WHERE id = ?', json, summarySeq, id);
+			} else {
+				this.storage.sql.exec('UPDATE compaction_sessions SET outcome_json = ? WHERE id = ?', json, id);
+			}
+		});
 		if (outcome.kind === 'succeeded') this.storage.sql.exec('UPDATE loop_messages SET session_id = ? WHERE seq = ?', id, outcome.summarySeq);
 	}
 
 	sessionOutcome(id: string) {
 		const row = this.storage.sql.exec<Pick<SessionRow, 'id' | 'run_id' | 'outcome_json'>>('SELECT id, run_id, outcome_json FROM compaction_sessions WHERE id = ?', id).toArray()[0];
-		if (row) return { sessionId: row.id, runId: row.run_id, outcome: readLogCompactionOutcome(row.outcome_json) };
+		if (row) return { sessionId: row.id, runId: row.run_id, outcome: readLogCompactionOutcome(readStoredJson(this.storage.sql, row.outcome_json)) };
 	}
 
 	session(id: string): AgentLogCompactionSession {
 		const row = this.storage.sql.exec<SessionRow>('SELECT * FROM compaction_sessions WHERE id = ? LIMIT 1', id).toArray()[0];
 		if (!row) throw new RepositoryError('not_found', 'The compaction session is not retained.', 404);
-		return { id: row.id, trigger: logTrigger(storedLogValue(row.trigger_json)), position: row.position, createdAt: row.created_at, outcome: readLogCompactionOutcome(row.outcome_json), requests: this.storage.sql.exec<{ id: string }>('SELECT id FROM inference_requests WHERE session_id = ? ORDER BY event_seq LIMIT 1000', id).toArray().map(request => this.request(request.id)) };
+		return { id: row.id, trigger: logTrigger(storedLogValue(row.trigger_json)), position: row.position, createdAt: row.created_at, outcome: readLogCompactionOutcome(readStoredJson(this.storage.sql, row.outcome_json)), requests: this.storage.sql.exec<{ id: string }>('SELECT id FROM inference_requests WHERE session_id = ? ORDER BY event_seq LIMIT 1000', id).toArray().map(request => this.request(request.id)) };
 	}
 
 	private pageAuthor(value: string | null, message: BotLoopMessage): AgentLogAuthor {
@@ -679,7 +679,7 @@ export class AgentLogStore {
 			 LEFT JOIN inference_requests r ON r.session_id = s.id
 			 LEFT JOIN inference_attempts a ON a.request_id = r.id
 			 WHERE ${sessionPagePredicate} GROUP BY s.id ORDER BY s.position, s.created_at LIMIT 2000`, ...sessionBindings).toArray();
-		for (const row of sessions) entries.push({ kind: 'notice', position: row.position, notice: { kind: 'compaction_started', sessionId: row.id, outcome: readLogCompactionOutcome(row.outcome_json), createdAt: row.created_at, requestCount: row.request_count, attemptCount: row.attempt_count } });
+		for (const row of sessions) entries.push({ kind: 'notice', position: row.position, notice: { kind: 'compaction_started', sessionId: row.id, outcome: readLogCompactionOutcome(readStoredJson(this.storage.sql, row.outcome_json)), createdAt: row.created_at, requestCount: row.request_count, attemptCount: row.attempt_count } });
 		return entries.sort((a, b) => a.position - b.position);
 	}
 
@@ -701,7 +701,7 @@ export class AgentLogStore {
 			const authorSeqs = authorsDone ? [] : this.sqlRows<{ seq: number }>('SELECT seq FROM loop_messages WHERE author_json IS NULL ORDER BY seq LIMIT ?', authorMigrationBatch);
 			for (const key of authorSeqs) {
 				const row = this.storage.sql.exec<{ seq: number; origin: BotLoopMessage['origin']; role: string; message_json: string }>('SELECT seq, origin, role, message_json FROM loop_messages WHERE seq = ? LIMIT 1', key.seq).one();
-				this.writeAuthor(row.seq, row.origin, row.role, row.origin === 'synthetic_context' && Array.isArray(JSON.parse(row.message_json).tool_calls) ? 'synthetic_tool_call' : undefined, true);
+				this.writeAuthor(row.seq, row.origin, row.role, row.origin === 'synthetic_context' && Array.isArray(JSON.parse(readStoredJson(this.storage.sql, row.message_json)).tool_calls) ? 'synthetic_tool_call' : undefined, true);
 			}
 			if (!authorsDone && authorSeqs.length < authorMigrationBatch) this.markMigration('agent_log_authors_v1');
 			const logIds = requestsDone ? [] : this.sqlRows<{ id: number }>("SELECT l.id FROM loop_message_logs l JOIN loop_messages m ON m.seq = l.message_seq WHERE l.kind IN ('provider_request', 'compaction_request') ORDER BY l.id LIMIT ?", legacyRequestMigrationBatch);
@@ -744,7 +744,7 @@ export class AgentLogStore {
 			const ids = this.sqlRows<{ id: string }>('SELECT id FROM compaction_sessions WHERE id > ? ORDER BY id LIMIT ?', state.cursor, noticeAnchorMigrationBatch);
 			for (const key of ids) {
 				const row = this.storage.sql.exec<SessionRow>('SELECT * FROM compaction_sessions WHERE id = ? LIMIT 1', key.id).one();
-				const outcome = readLogCompactionOutcome(row.outcome_json);
+				const outcome = readLogCompactionOutcome(readStoredJson(this.storage.sql, row.outcome_json));
 				if (outcome.kind === 'succeeded' || outcome.kind === 'partial') {
 					if (row.anchor_seq !== null && !this.firstReachableSummary(row.id) && !this.earliestRestoredHistory(row.id) && this.legacyRestoredAnchor(row.id) !== null) this.linkRestoredHistory(row.id, row.anchor_seq);
 					const summarySeq = this.completedAnchor(row.id);
