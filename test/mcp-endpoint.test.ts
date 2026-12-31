@@ -19,7 +19,7 @@ import { onRequestGet as onPathProtectedResourceGet } from "../apps/web/function
 import { mcpToolMetadataForTest, onRequestPost } from "../apps/web/functions/mcp";
 import { onRequestPost as onRegisterPost } from "../apps/web/functions/oauth/register";
 import { handleAgentRuntimeRequest } from "../workers/agent-runtime/src/routes";
-import { listUserBots, listWorldBots } from "../packages/shared/src/repository";
+import { listUserBots, listWorldBots, userProfile } from "../packages/shared/src/repository";
 import { clearKv, resetD1Schema } from "./helpers/d1-schema";
 
 beforeEach(async () => { await resetD1Schema(testEnv.BICKR_D1); });
@@ -834,7 +834,7 @@ describe("MCP endpoint", () => {
 		const accessToken = await issueAccessToken(kv, ["bickr.write"]);
 		const translation = canonicalAnnotation("translation", "cfg_translation", "xiaomi/mimo-v2.6-flash");
 		const profile = {
-			...testUser({ displayName: lt("Updated profile") }),
+			...userProfile(testUser({ displayName: lt("Updated profile") })),
 			translationInference: { enabled: true, model: "legacy/private-translation" },
 		};
 		const service = { fetch: async (request: Request) => {
@@ -2546,10 +2546,10 @@ describe("MCP endpoint", () => {
 	it("keeps a committed singleton profile mutation successful when canonical enrichment fails", async () => {
 		const kv = new MapKV();
 		const accessToken = await issueAccessToken(kv, ["bickr.write"]);
-		const profile = testUser({
+		const profile = userProfile(testUser({
 			displayName: lt("Updated profile"),
 			inferenceSettings: { model: "private/singleton-model", openRouterApiKey: "singleton-secret" },
-		});
+		}));
 		const service = { fetch: async (request: Request) => {
 			if (new URL(request.url).pathname.endsWith("/inference-consumers/annotations")) {
 				throw new Error("injected singleton enrichment failure");
@@ -4278,16 +4278,7 @@ describe("MCP endpoint", () => {
 		expect(blankGroupRes.isError).toBe(true);
 		expect(blankGroupRes.structuredContent).toMatchObject({ succeeded: 0, failed: 0, indeterminate: 1 });
 
-		const validProfileReceipt = {
-			id: "usr_mcp",
-			handle: "mcp-user",
-			language: "en",
-			displayName: { lang: "en", text: "MCP User" },
-			profileComplete: true,
-			identities: [],
-			createdAt: ts,
-			updatedAt: ts,
-		};
+		const validProfileReceipt = userProfile(testUser());
 		const validProfileCall = (profilePayload: Record<string, unknown>) =>
 			callMcp(kv, accessToken, {
 				jsonrpc: "2.0",
