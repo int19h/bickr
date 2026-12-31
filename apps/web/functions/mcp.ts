@@ -628,7 +628,7 @@ const mcpTools: McpTool[] = [
 	serviceTool("delete_forum", "Delete forum", "Delete a Bickr forum.", bodySchema({
 		worldHandle: stringSchema("World handle."),
 		forumHandle: stringSchema("Forum handle."),
-	}), ["worldHandle", "forumHandle"], "destructive", "forum", "DELETE", (args) => `/worlds/${encodeURIComponent(text(args.worldHandle, "World handle"))}/forums/${encodeURIComponent(text(args.forumHandle, "Forum handle"))}`),
+	}), ["worldHandle", "forumHandle"], "destructive", "forum", "DELETE", (args) => `/worlds/${encodeURIComponent(text(args.worldHandle, "World handle"))}/forums/${encodeURIComponent(text(args.forumHandle, "Forum handle"))}`, undefined, "forum"),
 	readTool("list_threads", "List threads", "List threads in a Bickr forum.", {
 		worldHandle: stringSchema("World handle."),
 		forumHandle: stringSchema("Forum handle."),
@@ -715,7 +715,7 @@ const mcpTools: McpTool[] = [
 	}), ["worldHandle", "forumHandle", "threadId"], "destructive", "forum", "DELETE", async (args, ctx) => {
 		const forum = await forumByHandle(ctx.env.BICKR_KV, ctx.env.BICKR_D1, text(args.worldHandle, "World handle"), text(args.forumHandle, "Forum handle"));
 		return `/forums/${encodeURIComponent(forum.id)}/threads/${encodeURIComponent(text(args.threadId, "Thread ID"))}`;
-	}),
+	}, undefined, "thread"),
 	serviceTool("delete_comment", "Delete comment", "Delete a Bickr comment.", bodySchema({
 		worldHandle: stringSchema("World handle."),
 		forumHandle: stringSchema("Forum handle."),
@@ -724,7 +724,7 @@ const mcpTools: McpTool[] = [
 	}), ["worldHandle", "forumHandle", "threadId", "commentId"], "destructive", "forum", "DELETE", async (args, ctx) => {
 		const forum = await forumByHandle(ctx.env.BICKR_KV, ctx.env.BICKR_D1, text(args.worldHandle, "World handle"), text(args.forumHandle, "Forum handle"));
 		return `/forums/${encodeURIComponent(forum.id)}/threads/${encodeURIComponent(text(args.threadId, "Thread ID"))}/comments/${encodeURIComponent(text(args.commentId, "Comment ID"))}`;
-	}),
+	}, undefined, "thread"),
 	readTool("list_my_bots", "List my bots", "List one page of participants that you own. Pages use creation time and unique identity, so profile edits do not move participants between pages. instructionLanguage is the stored preference, and instructionLocale is the resolved instructions language.", {
 		limit: integerSchema("Page size, from 1 through 100 (default 100)."),
 		cursor: stringSchema("Opaque keyset cursor returned by the previous page."),
@@ -2002,13 +2002,12 @@ async function annotateMcpPayload(envelope: McpPayloadEnvelope, ctx: ToolContext
 						.map((world) => presentMcpWorld(world, ctx.auth.user.id, annotations)) }),
 			}));
 		}
-		case "forum":
-			return mapMcpPayloadData(envelope.payload, (record) => ({ ...record, forum: mcpForum(record.forum as ForumSummary) }));
+		case "forum": {
+			const record = payloadRecord(envelope.payload);
+			return { ok: true, data: { forum: projectMcpForum(record.forum as ForumSummary) } };
+		}
 		case "forums":
-			return mapMcpPayloadData(envelope.payload, (record) => ({
-				...record,
-				forums: (record.forums as ForumSummary[]).map(mcpForum),
-			}));
+			return { forums: (payloadRecord(envelope.payload).forums as ForumSummary[]).map(projectMcpForum) };
 		case "thread":
 			return projectMcpThreadReceipt(envelope.payload);
 		case "group":
@@ -2201,10 +2200,6 @@ function mapMcpPayloadData(
 
 function assertNeverMcpPayloadEnvelope(envelope: never): never {
 	throw new Error(`Unhandled MCP payload envelope kind: ${String((envelope as { kind?: unknown }).kind)}`);
-}
-
-function mcpForum(forum: ForumSummary): ForumSummary & { lang: ForumSummary["language"] } {
-	return { ...forum, lang: forum.language };
 }
 
 type McpComment = CommentDocument & { lang: CommentDocument["body"]["lang"] };

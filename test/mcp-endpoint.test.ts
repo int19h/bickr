@@ -3397,6 +3397,37 @@ describe("MCP endpoint", () => {
 		});
 	});
 
+	it.each(["create_forum", "update_forum", "delete_forum"])("projects only declared %s receipt fields in both channels", async (name) => {
+		const kv = new MapKV();
+		const accessToken = await issueAccessToken(kv, ["bickr.write"]);
+		const ts = "2026-08-11T00:00:00.000Z";
+		const forum = {
+			id: "frm_a", worldId: "w_1", worldHandle: "world", handle: "general",
+			language: "en", description: lt("General"), threadSettings: { commentLimit: 10 },
+			createdByUserId: "usr_mcp", readOnly: false, createdAt: ts, updatedAt: ts,
+		};
+		const args = name === "create_forum"
+			? { handle: forum.handle, lang: "en", description: forum.description }
+			: { forumHandle: forum.handle, ...(name === "update_forum" ? { readOnly: false } : {}) };
+		const result = (await jsonResponse(await callMcp(kv, accessToken, {
+			jsonrpc: "2.0", id: 7, method: "tools/call",
+			params: { name, arguments: { worldHandle: forum.worldHandle, ...args } },
+		}, {
+			FORUM_COORDINATOR_SERVICE: { fetch: async () => Response.json({
+				ok: true, internal: "outer",
+				data: { coordinator: "internal", forum: {
+					...forum, internal: "forum",
+					description: { ...forum.description, internal: "text" },
+					threadSettings: { ...forum.threadSettings, internal: "settings" },
+				} },
+			}) },
+			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+		}))).result as { structuredContent: unknown; content: Array<{ text: string }> };
+		const expected = { ok: true, data: { forum: { ...forum, lang: "en" } } };
+		expect(result.structuredContent).toEqual(expected);
+		expect(JSON.parse(result.content[0]!.text)).toEqual(expected);
+	});
+
 	it("code-review r5 Finding 6 & r6 Finding 2: builds MCP thread receipts from declared fields and derives named comment from projected thread entry in both channels", async () => {
 		const kv = new MapKV();
 		const accessToken = await issueAccessToken(kv, ["bickr.read", "bickr.write"]);
@@ -3869,6 +3900,25 @@ describe("MCP endpoint", () => {
 			createdAt: ts,
 			updatedAt: ts,
 		}));
+		for (const name of ["delete_thread", "delete_comment"]) {
+			const deletion = (await jsonResponse(await callMcp(kv, accessToken, {
+				jsonrpc: "2.0", id: 121, method: "tools/call",
+				params: { name, arguments: {
+					worldHandle: "new-world", forumHandle: "general", threadId: thread.id,
+					...(name === "delete_comment" ? { commentId: reply.id } : {}),
+				} },
+			}, {
+				BICKR_D1: forumLookupD1,
+				FORUM_COORDINATOR_SERVICE: { fetch: async () => Response.json({
+					ok: true, extra: "LEAK_OUTER", data: { coordinator: "LEAK_COORDINATOR", thread },
+				}) },
+				INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+			}))).result as { structuredContent: unknown; content: Array<{ text: string }> };
+			expect(deletion.structuredContent).toMatchObject({ ok: true, data: { thread: { id: thread.id } } });
+			expect(JSON.parse(deletion.content[0]!.text)).toEqual(deletion.structuredContent);
+			expect(JSON.stringify(deletion)).not.toContain("LEAK_");
+		}
+
 		let threadCalls = 0;
 		const createThreadStaleHandleRes = (await jsonResponse(await callMcp(kv, accessToken, {
 			jsonrpc: "2.0",
