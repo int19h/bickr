@@ -7,7 +7,7 @@ import { RunLiveness, runInactivityMs, untilRunStopped } from './run-liveness';
 import { createRuntimeTestStorage } from './sqlite-test-helper';
 import { testResultContext } from './result-render-context.test-support';
 import { botText } from '../localization';
-import { providerRequestTimeoutMs } from '../constants';
+import { providerRequestTimeoutMs, providerStreamIdleTimeoutMs } from '../constants';
 import { providerCompactionSummaryProperty, toolDefinitionsForProviderRound } from '../prompt-and-tools';
 import { ProviderRoutingRetry } from '../provider/retry';
 import { runtimeErrorCause } from '../errors';
@@ -500,23 +500,50 @@ describe('watchdog with live dispatch progress', () => {
 		} finally { h.close(); }
 	});
 
-	it('closes a silent dispatched stream five minutes after dispatch despite heartbeats', async () => {
-		const h = await harness(() => {
+	it.each(['headers', 'heartbeats'] as const)('reports the attempt count after a 429 then silent %s', async mode => {
+		const cancel = vi.fn();
+		const h = await harness(attempt => {
+			if (attempt === 1) return new Response('Busy', { status: 429 });
+			if (mode === 'headers') return new Promise<Response>(() => {});
 			let timer: ReturnType<typeof setInterval>;
 			return new Response(new ReadableStream<Uint8Array>({
-				start(stream) { timer = setInterval(() => stream.enqueue(new TextEncoder().encode(': heartbeat\n\n')), 30_000); },
-				cancel() { clearInterval(timer); },
+				start(stream) { timer = setInterval(() => stream.enqueue(new TextEncoder().encode(': heartbeat\n\ndata: {}\n\n')), 25_000); },
+				cancel() { clearInterval(timer); cancel(); },
 			}));
 		});
-		h.runtime.renewProgressLease.mockImplementationOnce(() => new Promise(resolve => setTimeout(resolve, 20_000)));
 		try {
 			const pending = h.loop(owner);
-			await vi.advanceTimersByTimeAsync(runInactivityMs + 20_000 - 1);
-			expect(h.liveness.read()).toMatchObject({ kind: 'active', lastProgressAt: 20_000 });
+			const timeoutMs = mode === 'headers' ? providerRequestTimeoutMs : providerStreamIdleTimeoutMs;
+			await vi.advanceTimersByTimeAsync(3_000 + timeoutMs - 1);
+			expect(h.dispatches.map(d => d.at)).toEqual([0, 3_000]);
+			expect(cancel).not.toHaveBeenCalled();
 			await vi.advanceTimersByTimeAsync(1);
-			expect(await pending).toMatchObject({ name: 'TickStoppedError' });
-			expect(h.dispatches).toEqual([{ at: 20_000, provider: owner }]);
-			expect(h.events('tick_failed')).toEqual([expect.objectContaining({ reason: 'run_inactivity' })]);
+			if (mode === 'heartbeats') expect(cancel).toHaveBeenCalledOnce();
+			expect(await pending).toMatchObject({
+				kind: 'provider_loop_request', attempts: 2,
+				originalError: { kind: mode === 'headers' ? 'provider_request_timeout' : 'provider_stream_idle_timeout', timeoutMs },
+			});
+			expect(h.events('tick_failed')).toEqual([]);
+			expect(h.alarmErrors).toEqual([]);
+		} finally { h.close(); }
+	});
+
+	it('allows a stream with regular output to outlast the visit inactivity window', async () => {
+		const h = await harness(() => new Response(new ReadableStream<Uint8Array>({
+			start(stream) {
+				const send = (data: string) => stream.enqueue(new TextEncoder().encode(`data: ${data}\n\n`));
+				for (let i = 1; i <= 7; i++) setTimeout(() => send(JSON.stringify({
+					choices: [{ delta: i % 2 ? { content: 'a' } : { reasoning: 'b' } }],
+				})), i * 50_000);
+				setTimeout(() => { send('[DONE]'); stream.close(); }, 355_000);
+			},
+		})));
+		try {
+			const pending = h.loop(owner);
+			await vi.advanceTimersByTimeAsync(355_000);
+			expect(await pending).toMatchObject({ content: 'aaaa' });
+			expect(h.dispatches).toHaveLength(1);
+			expect(h.events('tick_failed')).toEqual([]);
 			expect(h.alarmErrors).toEqual([]);
 		} finally { h.close(); }
 	});

@@ -247,7 +247,7 @@ function sseEventData(raw: string): string {
 		.join('\n');
 }
 
-export type SseReadOptions = { maxBytes?: number; maxEventBytes?: number };
+export type SseReadOptions = { maxBytes?: number; maxEventBytes?: number; lastOutputAt?: () => number };
 
 export async function* readSse(
 	stream: ReadableStream<Uint8Array>,
@@ -266,7 +266,10 @@ export async function* readSse(
 			if (signal?.aborted) {
 				throw new TickStoppedError();
 			}
-			const { done, value } = await readStreamChunk(reader, idleTimeoutMs, () => new ProviderStreamIdleTimeoutError(idleTimeoutMs), signal);
+			// A comment or part of a frame can satisfy a read without advancing the visit.
+			const remaining = options.lastOutputAt ? idleTimeoutMs - (Date.now() - options.lastOutputAt()) : idleTimeoutMs;
+			if (remaining <= 0) throw new ProviderStreamIdleTimeoutError(idleTimeoutMs);
+			const { done, value } = await readStreamChunk(reader, remaining, () => new ProviderStreamIdleTimeoutError(idleTimeoutMs), signal);
 			if (signal?.aborted) {
 				throw new TickStoppedError();
 			}
@@ -462,8 +465,13 @@ export async function consumeProviderResponse(
 	let nativeFinishReason = '';
 	let rawResponse = '';
 	let skippedRawResponse = '';
+	let lastOutputAt = Date.now();
+	const publish = (delta: AgentLogStreamDelta) => {
+		lastOutputAt = Date.now();
+		runtime.broadcastProviderDelta(runId, streamSeq, delta);
+	};
 	try {
-		for await (const event of readSse(stream, signal)) {
+		for await (const event of readSse(stream, signal, providerStreamIdleTimeoutMs, { lastOutputAt: () => lastOutputAt })) {
 			runtime.throwIfStopped(runId, signal);
 			const rawPreviewCaptured = (!hasContentText && !reasoningStream.hasReadableText && reasoningStream.empty && toolCalls.size === 0);
 			if (rawPreviewCaptured) {
@@ -502,14 +510,14 @@ export async function consumeProviderResponse(
 			if (typeof delta.content === 'string' && delta.content) {
 				content += delta.content;
 				hasContentText ||= delta.content.trim().length > 0;
-				runtime.broadcastProviderDelta(runId, streamSeq, { kind: 'content', text: delta.content });
+				publish({ kind: 'content', text: delta.content });
 			}
 			// Structured details are authoritative within a chunk. Select once for the stream and the final reply.
 			if (Array.isArray(delta.reasoning_details) && delta.reasoning_details.length > 0) {
 				reasoningStream.append(delta.reasoning_details);
 				for (const detail of delta.reasoning_details) {
 					const part = reasoningDetailForStream(detail);
-					runtime.broadcastProviderDelta(runId, streamSeq, part.kind === 'readable'
+					publish(part.kind === 'readable'
 						? { kind: 'reasoning', source: 'detail', part, text: part.text }
 						: { kind: 'reasoning', source: 'detail', part });
 				}
@@ -517,7 +525,7 @@ export async function consumeProviderResponse(
 				const plainReasoning = delta.reasoning ?? delta.reasoning_content;
 				if (typeof plainReasoning === 'string' && plainReasoning) {
 					reasoningStream.appendPlain(plainReasoning);
-					runtime.broadcastProviderDelta(runId, streamSeq, { kind: 'reasoning', source: 'plain', text: plainReasoning });
+					publish({ kind: 'reasoning', source: 'plain', text: plainReasoning });
 				}
 			}
 			for (const part of delta.tool_calls ?? []) {
@@ -538,7 +546,7 @@ export async function consumeProviderResponse(
 					current.function.arguments += part.function.arguments;
 				}
 				toolCalls.set(part.index, current);
-				runtime.broadcastProviderDelta(runId, streamSeq, { kind: 'tool_call', part: {
+				publish({ kind: 'tool_call', part: {
 					index: part.index,
 					...(part.id === undefined ? {} : { id: part.id }),
 					...(part.type === undefined ? {} : { type: part.type }),
