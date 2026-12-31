@@ -1550,7 +1550,14 @@ export type ApiErrorCode =
 	| "service_busy_unknown_outcome"
 	| "unauthorized";
 
+export type EditValue =
+	| string | number | boolean | null | readonly string[]
+	| InstructionLanguagePreference | { kind: "absent" };
+export type EditValues = Record<string, EditValue>;
+
 export type ApiErrorDetails = {
+	editCause?: "changed" | "target_changed" | "waiting_for_current";
+	editConflicts?: EditValues;
 	listOverflow?: { collection: ParticipantListCollection; cap: number };
 	compactionFailure?: import('./agent-log.ts').AgentLogFailure;
 	botIssue?: BotServiceIssue;

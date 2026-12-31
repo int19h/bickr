@@ -1,3 +1,4 @@
+import { isOwnerEdit } from "@bickr/shared/owner-edit";
 import { ok, readJsonBody } from "@bickr/shared/api";
 import { listUserAuthIdentities, userProfile } from "@bickr/shared/repository";
 import { InputError, parseUpdateUserProfileInput } from "@bickr/shared/validation";
@@ -58,7 +59,8 @@ function translationAnnotationFromServicePayload(value: unknown): TranslationInf
 export const onRequestPatch: PagesFunction<AppEnv> = async ({ env, request }) => {
 	try {
 		const user = await requireUser(env, request);
-		const input = parseUpdateUserProfileInput(await request.json());
+		const body: unknown = await request.json();
+		const input = isOwnerEdit(body) ? body : parseUpdateUserProfileInput(body);
 		return await env.AGENT_RUNTIME.fetch(serviceRequest(
 			env,
 			request,

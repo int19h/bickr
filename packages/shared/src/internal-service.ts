@@ -1,6 +1,7 @@
 import { extractPublicBotServiceIssue } from "./bot-service-issues";
 import { classifyServiceFailurePrecedence, ServiceBusyError } from "./d1-errors";
 import { MaintenanceControlUnavailableError, MaintenanceModeEnabledError } from "./maintenance";
+import { projectOwnerEditError } from "./owner-edit-server";
 import { RepositoryError, type RepositoryErrorDetails } from "./repository-error";
 export {
 	projectBotDocument,
@@ -89,10 +90,9 @@ function isPlainRecord(value: unknown): value is Record<string, unknown> {
 
 function parseServiceErrorDetails(record: Record<string, unknown>): RepositoryErrorDetails | undefined {
 	const parsedBotIssue = extractPublicBotServiceIssue(record);
-	if (!parsedBotIssue) {
-		return undefined;
-	}
-	return { botIssue: parsedBotIssue };
+	const edit = projectOwnerEditError(record);
+	if (parsedBotIssue) return { ...edit, botIssue: parsedBotIssue };
+	return edit;
 }
 
 export type DecodeInternalServiceOptions<TData> = {

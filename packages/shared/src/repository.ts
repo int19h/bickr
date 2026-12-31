@@ -110,6 +110,8 @@ import {
 	mergeThreadSettings,
 	threadSettingsHasValues,
 } from "./thread-policy";
+import { botEditFields, isOwnerEdit, type OwnerEdit } from "./owner-edit";
+import { compareAndApplyOwnerEdit, currentEditDocument, editTargetChanged } from "./owner-edit-server";
 import { personalForumDescription, type PersonalForumProfileUpdate } from "./personal-forums";
 import { escapeLike, upsertBotSearchIndex, upsertForumSearchIndex, upsertWorldSearchIndex } from "./search";
 import {
@@ -126,7 +128,7 @@ import {
 } from "./storage";
 import { planBotTickSpread, type TickSpreadInput } from "./tick-spread";
 import { botTickSpreadWriteOutcome } from "./tick-spread-writes";
-import { slugifyHandle } from "./validation";
+import { parseUpdateBotInput, slugifyHandle } from "./validation";
 import { decodeOpaqueJsonCursor, encodeOpaqueJsonCursor } from "./opaque-json-cursor";
 
 import { LifecycleKvReadError, RepositoryError } from "./repository-error";
@@ -874,8 +876,9 @@ async function updateUserProfile(
 	userId: string,
 	input: UpdateUserProfileInput,
 	now = new Date().toISOString(),
+	current?: UserDocument,
 ): Promise<UserProfile> {
-	const current = await userById(kv, userId);
+	current ??= await userById(kv, userId);
 	const nextHandle = input.handle ?? current.handle;
 
 	const inferenceSettings = mergeInferenceSettings(current.inferenceSettings, input.inferenceSettings);
@@ -1674,10 +1677,21 @@ async function updateBot(
 	db: D1DatabaseLike,
 	botId: string,
 	userId: string,
-	input: UpdateBotInput,
+	requested: UpdateBotInput | OwnerEdit,
 	now = new Date().toISOString(),
-	stagePersonalForumProfile?: (forumId: string, profile: PersonalForumProfileUpdate) => Promise<void>,
+	options: {
+		checkCurrent?: boolean;
+		stagePersonalForumProfile?: (forumId: string, profile: PersonalForumProfileUpdate) => Promise<void>;
+		prepareCompatibility?: (revision: number) => Promise<void>;
+	} = {},
 ): Promise<BotSummary> {
+	const bot = await currentEditDocument(db, async () => migrateParticipantTime(await botForOwner(kv, db, botId, userId, isOwnerEdit(requested))),
+		isOwnerEdit(requested) || options.checkCurrent === true);
+	const cloneSource = await cloneSourceByBotId(db, bot.id);
+	const canInheritProfile = Boolean(cloneSource?.linked);
+	let input = isOwnerEdit(requested)
+		? compareAndApplyOwnerEdit(requested, botEditFields, canInheritProfile ? bot : effectiveStandaloneBot(bot), parseUpdateBotInput)
+		: requested;
 	assertContextWindowTokens(input.tickSettings?.contextWindowTokens);
 	if (input.instructionLanguage !== undefined) {
 		try { input = { ...input, instructionLanguage: parseInstructionLanguagePreference(input.instructionLanguage) }; }
@@ -1686,11 +1700,16 @@ async function updateBot(
 			throw error;
 		}
 	}
-	const bot = migrateParticipantTime(await botForOwner(kv, db, botId, userId));
 	const owner = await userById(kv, userId);
 	const worldPostingSettings = await worldPostingSettingsById(db, bot.homeWorldId);
-	const cloneSource = await cloneSourceByBotId(db, bot.id);
-	const canInheritProfile = Boolean(cloneSource?.linked);
+	if (isOwnerEdit(requested) && Object.keys(input).length === 0) {
+		return publicBotSummary(await effectiveBotDocument(kv, db, bot), {
+			includeToolSettings: true,
+			nextDueAt: await botRuntimeNextDueAt(db, bot.id),
+			owner: publicUser(owner),
+			worldPostingSettings,
+		});
+	}
 	if (input.instructionLanguage?.kind === "source" && !canInheritProfile) {
 		throw new RepositoryError("bad_request", "Instructions can inherit a source language only for a linked clone.", 400);
 	}
@@ -1731,9 +1750,10 @@ async function updateBot(
 			`SELECT forum_id AS id FROM forums_index WHERE personal_bot_id = ? AND deleted_at IS NULL LIMIT 1`,
 		).bind(bot.id).first<{ id: string }>())?.id
 		: undefined;
-	if (personalForumId && stagePersonalForumProfile) {
+	await options.prepareCompatibility?.(bot.revision);
+	if (personalForumId && options.stagePersonalForumProfile) {
 		const profile = ({ handle, language, displayName }: BotDocument) => ({ handle, language, displayName });
-		await stagePersonalForumProfile(personalForumId, { botId: bot.id, previous: profile(previous), next: profile(effectiveUpdated) });
+		await options.stagePersonalForumProfile(personalForumId, { botId: bot.id, previous: profile(previous), next: profile(effectiveUpdated) });
 	}
 	const projectionStatements = [botIndexUpdateStatement(db, effectiveUpdated)];
 	if (personalForumId && nextHandle !== bot.handle) {
@@ -3604,16 +3624,18 @@ async function botForOwner(
 	db: D1DatabaseLike,
 	botId: string,
 	userId: string,
+	guarded = false,
 ): Promise<BotDocument> {
 	const row = await db
 		.prepare(
 			`SELECT owner_user_id AS ownerUserId, deleted_at AS deletedAt
 			 FROM bots_index
-			 WHERE bot_id = ? AND lifecycle_state = 'active'`,
+			 WHERE bot_id = ? AND (lifecycle_state = 'active' OR deleted_at IS NOT NULL)`,
 		)
 		.bind(botId)
 		.first<{ ownerUserId: string; deletedAt: string | null }>();
 	if (!row || row.deletedAt) {
+		if (guarded && row?.deletedAt && row.ownerUserId === userId) editTargetChanged();
 		throw new RepositoryError("not_found", "Bot not found.", 404, { botIssue: botServiceIssue("issue.service.participantMissing", {}) });
 	}
 	if (row.ownerUserId !== userId) {

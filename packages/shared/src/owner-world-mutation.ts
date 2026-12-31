@@ -1,3 +1,4 @@
+import { isOwnerEdit, parseOwnerEdit, worldEditFields, type OwnerEdit } from "./owner-edit";
 import type {
 	AddBotGroupMembersInput,
 	AvatarCrop,
@@ -20,7 +21,7 @@ import {
 } from "./validation";
 
 export type OwnerWorldMutation =
-	| { kind: "world_update"; worldHandle: string; input: UpdateWorldInput }
+	| { kind: "world_update"; worldHandle: string; input: UpdateWorldInput | OwnerEdit }
 	| { kind: "avatar_update"; worldHandle: string; avatar?: AvatarImage }
 	| (OwnerGroupMutation & { shortReply?: true });
 
@@ -51,7 +52,10 @@ export function parseOwnerWorldMutation(value: unknown): OwnerWorldMutation {
 	const worldHandle = normalizeHandle(requiredString(record.worldHandle, "World handle"));
 	switch (record.kind) {
 		case "world_update":
-			return { kind: record.kind, worldHandle, input: parseUpdateWorldInput(record.input) };
+			return {
+				kind: record.kind, worldHandle,
+				input: isOwnerEdit(record.input) ? parseOwnerEdit(record.input, worldEditFields) : parseUpdateWorldInput(record.input),
+			};
 		case "avatar_update":
 			return {
 				kind: record.kind,

@@ -1,3 +1,6 @@
+import { forumEditFields, isOwnerEdit, worldEditFields, type OwnerEdit } from "./owner-edit";
+import { compareAndApplyOwnerEdit, currentEditDocument, editTargetChanged, requireEditTarget } from "./owner-edit-server";
+import { parseUpdateForumInput, parseUpdateWorldInput } from "./validation";
 import { resolveLiveWorldAndForumByHandles } from "./bounded-search";
 import { governanceDeletionIntentStatement } from "./governance-deletion-intents";
 import {
@@ -68,12 +71,18 @@ async function updateWorld(
 	db: D1DatabaseLike,
 	worldHandle: string,
 	userId: string,
-	input: UpdateWorldInput,
+	requested: UpdateWorldInput | OwnerEdit,
 	now = new Date().toISOString(),
 	options: HumanNotificationEventOptions = {},
 ): Promise<WorldSummary> {
-	const world = await worldDocumentByHandle(kv, db, worldHandle);
-	assertWorldOwner(world, userId);
+	const edit = isOwnerEdit(requested) ? requested : null;
+	const world = await currentEditDocument(db, async () => {
+		const current = edit ? await worldDocumentById(kv, edit.id) : await worldDocumentByHandle(kv, db, worldHandle);
+		assertWorldOwner(current, userId);
+		return current;
+	});
+	const input = isOwnerEdit(requested) ? compareAndApplyOwnerEdit(requested, worldEditFields, world, parseUpdateWorldInput) : requested;
+	if (edit && Object.keys(input).length === 0) return worldSummaryFromDocument(world);
 	const nextHandle = input.handle ?? world.handle;
 	const postingSettings = mergePostingSettings(world.postingSettings, input.postingSettings);
 	const threadSettings = mergeThreadSettings(world.threadSettings, input.threadSettings);
@@ -281,15 +290,22 @@ async function updateForum(
 	worldHandle: string,
 	forumHandle: string,
 	userId: string,
-	input: UpdateForumInput,
+	requested: UpdateForumInput | OwnerEdit,
 	now = new Date().toISOString(),
 ): Promise<ForumSummary> {
-	const forum = await forumDocumentByHandle(kv, db, worldHandle, forumHandle);
-	await assertCanModerateForum(db, forum, userId);
-	const world = await worldDocumentByHandle(kv, db, worldHandle);
+	const edit = isOwnerEdit(requested) ? requested : null;
+	const forum = await currentEditDocument(db, async () => {
+		const current = edit ? await forumDocumentById(kv, db, edit.id, userId) : await forumDocumentByHandle(kv, db, worldHandle, forumHandle);
+		await assertCanModerateForum(db, current, userId);
+		return current;
+	});
+	if (edit) requireEditTarget(forum.worldId, edit.worldId ?? "");
+	const world = edit ? await worldDocumentById(kv, forum.worldId, db) : await worldDocumentByHandle(kv, db, worldHandle);
 	if (world.id !== forum.worldId) {
 		throw new RepositoryError("not_found", "Forum not found in this world.", 404);
 	}
+	const input = isOwnerEdit(requested) ? compareAndApplyOwnerEdit(requested, forumEditFields, forum, parseUpdateForumInput) : requested;
+	if (edit && Object.keys(input).length === 0) return forumSummary({ ...forum, worldHandle: world.handle });
 	assertThreadSettingsInputWithinLimit(
 		input.threadSettings,
 		effectiveThreadSettings(world.threadSettings, undefined).commentLimit,
@@ -302,6 +318,7 @@ async function updateForum(
 	const updated: ForumDocument = {
 		...forum,
 		...input,
+		worldHandle: world.handle,
 		handle: nextHandle,
 		...(threadSettingsHasValues(threadSettings) ? { threadSettings } : { threadSettings: undefined }),
 		revision: forum.revision + 1,
@@ -505,7 +522,14 @@ async function worldDocumentByHandle(
 	if (!row || row.deletedAt) {
 		throw new RepositoryError("not_found", "World not found.", 404);
 	}
-	const world = await readJson<WorldDocument>(kv, kvKeys.world(row.id));
+	return worldDocumentById(kv, row.id);
+}
+
+async function worldDocumentById(kv: KVNamespaceLike, id: string, db?: D1DatabaseLike): Promise<WorldDocument> {
+	if (db && !await db.prepare(
+		`SELECT 1 FROM worlds_index WHERE world_id = ? AND deleted_at IS NULL AND lifecycle_state = 'active' LIMIT 1`,
+	).bind(id).first()) throw new RepositoryError("not_found", "World not found.", 404);
+	const world = await readJson<WorldDocument>(kv, kvKeys.world(id));
 	if (!world || world.deletedAt) {
 		throw new RepositoryError("not_found", "World not found.", 404);
 	}
@@ -529,12 +553,14 @@ async function forumDocumentById(
 	kv: KVNamespaceLike,
 	db: D1DatabaseLike,
 	forumId: string,
+	editingUserId?: string,
 ): Promise<ForumDocument> {
 	const row = await db
-		.prepare(`SELECT handle, deleted_at AS deletedAt FROM forums_index WHERE forum_id = ?`)
+		.prepare(`SELECT handle, created_by_user_id AS ownerId, deleted_at AS deletedAt FROM forums_index WHERE forum_id = ?`)
 		.bind(forumId)
-		.first<{ handle: string; deletedAt: string | null }>();
+		.first<{ handle: string; ownerId: string; deletedAt: string | null }>();
 	if (!row || row.deletedAt) {
+		if (editingUserId && row?.deletedAt && row.ownerId === editingUserId) editTargetChanged();
 		throw new RepositoryError("not_found", "Forum not found.", 404);
 	}
 	const forum = await readJson<ForumDocument>(kv, kvKeys.forum(forumId));

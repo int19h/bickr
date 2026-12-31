@@ -34,6 +34,8 @@ import {
 	coordinatorGovernanceMutations,
 } from "@bickr/shared/governance";
 import { worldCoordinatorRepositoryMutations, RepositoryError, rawForumSummaryById } from "@bickr/shared/repository";
+import { forumEditFields, isOwnerEdit, parseOwnerEdit } from "@bickr/shared/owner-edit";
+import { editTargetChanged, requireEditTarget } from "@bickr/shared/owner-edit-server";
 import { parseOwnerWorldMutation, type BotGroupMutationOperation, type BotGroupWriteReply, type OwnerWorldMutationResult } from "@bickr/shared/owner-world-mutation";
 import type { WorldLifecycleMutationResult } from "@bickr/shared/world-lifecycle-protocol";
 import { deleteSearchVector, upsertForumSearchVector, upsertWorldSearchVector } from "@bickr/shared/search";
@@ -526,16 +528,19 @@ async function handleWorldCoordinatorMutation(
 		const worldId = decodeURIComponent(ownerMutationMatch[1] ?? "");
 		const userId = requireUserHeader(request);
 		const mutation = parseOwnerWorldMutation(await readJsonBody(request));
+		const edit = mutation.kind === "world_update" && isOwnerEdit(mutation.input) ? mutation.input : null;
+		if (edit) requireEditTarget(worldId, edit.id);
 		const world = await env.BICKR_D1
 			.prepare(
-				`SELECT handle, created_by_user_id AS ownerUserId
+				`SELECT handle, created_by_user_id AS ownerUserId, deleted_at AS deletedAt
 				 FROM worlds_index
-				 WHERE world_id = ? AND deleted_at IS NULL AND lifecycle_state = 'active'
+				 WHERE world_id = ? AND (lifecycle_state = 'active' OR deleted_at IS NOT NULL)
 				 LIMIT 1`,
 			)
 			.bind(worldId)
-			.first<{ handle: string; ownerUserId: string }>();
-		if (!world) {
+			.first<{ handle: string; ownerUserId: string; deletedAt: string | null }>();
+		if (!world || world.deletedAt) {
+			if (edit && world?.deletedAt && world.ownerUserId === userId) editTargetChanged();
 			throw new RepositoryError("not_found", "World not found.", 404);
 		}
 		// Existing group mutation endpoints intentionally hide group existence
@@ -549,9 +554,9 @@ async function handleWorldCoordinatorMutation(
 		if (world.ownerUserId !== userId && !hidesMissingGroup) {
 			throw new RepositoryError("forbidden", "Only the world owner can change world settings.", 403);
 		}
-		let repositoryWorldHandle = mutation.worldHandle;
-		if (world.handle !== mutation.worldHandle) {
-			const staleDocument = mutation.kind === "world_update" && mutation.input.handle === world.handle
+		let repositoryWorldHandle = world.handle;
+		if (!edit && world.handle !== mutation.worldHandle) {
+			const staleDocument = mutation.kind === "world_update" && !isOwnerEdit(mutation.input) && mutation.input.handle === world.handle
 				? await readJson<WorldDocument>(env.BICKR_KV, kvKeys.world(worldId))
 				: null;
 			if (!staleDocument || staleDocument.deletedAt || staleDocument.handle !== mutation.worldHandle) {
@@ -571,7 +576,7 @@ async function handleWorldCoordinatorMutation(
 				});
 				await runCommittedFollowUp("World update", async () => {
 					await upsertWorldSearchVector(env, updated);
-					if (mutation.input.handle && mutation.input.handle !== mutation.worldHandle) {
+					if (updated.handle !== world.handle || (!edit && updated.handle !== mutation.worldHandle)) {
 						await startObjectIndexConvergenceTask(env, coordinator, {
 							kind: "object_index_convergence",
 							scope: { kind: "world", worldId: updated.id },
@@ -687,9 +692,8 @@ async function handleForumCoordinatorMutation(
 		const forumId = decodeURIComponent(profileMatch[1]!);
 		// The owner coordinator sends generated profiles over the authenticated
 		// service binding. D1 holds the latest forum-owned values under this queue.
-		const { botId, updatedAt, previous, next } = await readJsonBody(request) as {
+		const { botId, previous, next } = await readJsonBody(request) as {
 			botId: string;
-			updatedAt: string;
 			previous: { language: LanguageTag | null; description: LocalizedText };
 			next: { language: LanguageTag | null; description: LocalizedText };
 		};
@@ -698,6 +702,7 @@ async function handleForumCoordinatorMutation(
 			 WHERE forum_id = ? AND personal_bot_id = ? AND deleted_at IS NULL LIMIT 1`,
 		).bind(forumId, botId).first<{ language: string | null; description: string; descriptionLang: string | null }>();
 		if (!row) return ok(true);
+		const updatedAt = new Date().toISOString();
 		const language = row.language === previous.language ? next.language : row.language;
 		const generated = row.description === previous.description.text && row.descriptionLang === previous.description.lang;
 		const description = generated ? next.description.text : row.description;
@@ -736,12 +741,13 @@ async function handleForumCoordinatorMutation(
 	const worldHandle = normalizeHandle(decodeURIComponent(forumManageMatch[1] ?? ""));
 	const forumHandle = normalizeHandle(decodeURIComponent(forumManageMatch[2] ?? ""));
 	if (request.method === "PATCH") {
-		const input = parseUpdateForumInput(await readJsonBody(request));
+		const body = await readJsonBody(request);
+		const input = isOwnerEdit(body) ? parseOwnerEdit(body, forumEditFields, { worldId: true }) : parseUpdateForumInput(body);
 		const updatedAt = new Date().toISOString();
 		const forum = await updateForum(env.BICKR_KV, env.BICKR_D1, worldHandle, forumHandle, userId, input, updatedAt);
 		await runCommittedFollowUp("Forum update", async () => {
 			await upsertForumSearchVector(env, forum);
-			if (input.handle && input.handle !== forumHandle) {
+			if (forum.handle !== forumHandle) {
 				await startObjectIndexConvergenceTask(env, coordinator, {
 					kind: "object_index_convergence",
 					scope: { kind: "forum", forumId: forum.id },
@@ -2030,6 +2036,14 @@ async function routeForumCoordinatorRequest(request: Request, env: Env, url: URL
 	if (forumManageMatch && (request.method === "PATCH" || request.method === "DELETE")) {
 		const worldHandle = normalizeHandle(decodeURIComponent(forumManageMatch[1] ?? ""));
 		const forumHandle = normalizeHandle(decodeURIComponent(forumManageMatch[2] ?? ""));
+		if (request.method === "PATCH") {
+			const body = await readJsonBody(request.clone());
+			if (isOwnerEdit(body)) {
+				const edit = parseOwnerEdit(body, forumEditFields, { worldId: true });
+				const objectId = env.FORUM_COORDINATOR.idFromName(edit.id);
+				return env.FORUM_COORDINATOR.get(objectId).fetch(request);
+			}
+		}
 		const resolved = await resolveLiveWorldAndForumByHandles(env.BICKR_D1, worldHandle, forumHandle);
 		// Forum mutations and thread creation share the forum-ID coordinator.
 		// The handle fallback preserves the normal not-found response when there
