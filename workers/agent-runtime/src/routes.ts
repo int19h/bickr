@@ -38,6 +38,7 @@ import {
 	lifecycleIdempotencyKey,
 	nextLifecycleAlarmAt,
 } from '@bickr/shared/entity-lifecycle';
+import { personalForumDescription, type PersonalForumProfileUpdate } from '@bickr/shared/personal-forums';
 import { makeId } from '@bickr/shared/ids';
 import { json } from '@bickr/shared/http';
 import { type ObjectIndexConvergenceTask, repairOwnedObjectIndex, runObjectIndexConvergenceBatch } from '@bickr/shared/index-repair';
@@ -127,7 +128,7 @@ import {
 	runInferenceProviderDefaultBarrierSweepStep,
 } from '@bickr/shared/inference-configuration-migration';
 import { botServiceIssue } from '@bickr/shared/bot-service-issues';
-import { addInternalServiceAuthHeader, internalServiceUrl, isTrustedInternalServiceRequest } from '@bickr/shared/internal-service';
+import { addInternalServiceAuthHeader, decodeInternalServiceResponse, internalServiceUrl, isTrustedInternalServiceRequest } from '@bickr/shared/internal-service';
 import { isExplicitMaintenanceRequest, mutationMaintenanceResponse, readMaintenanceState } from '@bickr/shared/maintenance';
 import {
 	botByHandle,
@@ -1448,28 +1449,31 @@ const agentRuntimeRouteHandlers: Record<AgentRuntimeHandlerRouteId, AgentRuntime
 					const current = await rawBotById(context.env.BICKR_KV, context.env.BICKR_D1, botId);
 					await prepareLegacyInferenceCompatibilityWrite(context, userId, 'bot', botId, current.revision, compatibilityFieldMask);
 				}
-				const bot = await updateBot(context.env.BICKR_KV, context.env.BICKR_D1, botId, userId, input, updatedAt);
+			const pending: { task?: PersonalForumConvergenceTask } = {};
+			const bot = await updateBot(context.env.BICKR_KV, context.env.BICKR_D1, botId, userId, input, updatedAt, async (forumId, profile) => {
+				await runPendingUserBotsConvergenceTask(context.env, context.coordinator);
+				pending.task = { kind: 'object_index_convergence', scope: { kind: 'forum', forumId }, updatedAt, profile };
+				if (context.coordinator.storage) {
+					// Arm recovery before the batch can commit a new forum handle.
+					await context.coordinator.storage.setAlarm(Date.now() + userBotsConvergenceAlarmDelayMs);
+					await context.coordinator.storage.put(userBotsConvergenceTaskStorageKey, pending.task);
+				}
+			});
 			let affectedBots: Awaited<ReturnType<typeof refreshLinkedCloneIndexes>>;
 			try {
 				if (compatibilityFieldMask) await resumePendingLegacyInferenceCompatibilityWrite(context, userId);
+				if (pending.task) {
+					const { profile: _profile, ...scopeTask } = pending.task;
+					await syncPersonalForumProfile(context.env, pending.task);
+					if (context.coordinator.storage) {
+						await context.coordinator.storage.put(userBotsConvergenceTaskStorageKey, scopeTask);
+					} else {
+						await runObjectIndexConvergenceBatch(accountIndexRepairEnvironment(context.env, userId), pending.task);
+					}
+				}
 				await upsertBotVector(context.env, bot);
 				affectedBots = await refreshLinkedCloneIndexes(context.env.BICKR_KV, context.env.BICKR_D1, bot.id);
 				await Promise.all(affectedBots.map((affectedBot) => upsertBotVector(context.env, affectedBot)));
-				const personalForum = await context.env.BICKR_D1.prepare(
-					`SELECT forum_id AS id
-								 FROM forums_index
-								 WHERE personal_bot_id = ? AND deleted_at IS NULL
-								 LIMIT 1`,
-				)
-					.bind(bot.id)
-					.first<{ id: string }>();
-				if (personalForum) {
-					await startUserBotsConvergenceTask(context.env, context.coordinator, {
-						kind: 'object_index_convergence',
-						scope: { kind: 'forum', forumId: personalForum.id },
-						updatedAt,
-					});
-				}
 			} catch (error) {
 				console.error('Participant update committed, but follow-up step failed', error);
 				throw new RepositoryError(
@@ -2414,19 +2418,38 @@ async function handleAgentRuntimeRequestExclusive(
 	}
 }
 
-async function startUserBotsConvergenceTask(
-	env: Pick<Env, 'AI' | 'BICKR_D1' | 'BICKR_KV' | 'BICKR_SEARCH_VECTORIZE'> & Partial<Pick<Env, 'FORUM_COORDINATOR_SERVICE' | 'INTERNAL_SERVICE_SECRET'>>,
-	coordinator: UserBotsCoordinatorContext,
-	task: ObjectIndexConvergenceTask,
+type PersonalForumConvergenceTask = ObjectIndexConvergenceTask & {
+	scope: { kind: 'forum'; forumId: string };
+	profile: PersonalForumProfileUpdate;
+};
+
+async function syncPersonalForumProfile(
+	env: Pick<Env, 'BICKR_D1'> & Partial<Pick<Env, 'FORUM_COORDINATOR_SERVICE' | 'INTERNAL_SERVICE_SECRET'>>,
+	task: PersonalForumConvergenceTask,
 ): Promise<void> {
-	if (coordinator.storage) {
-		await coordinator.storage.put(userBotsConvergenceTaskStorageKey, task);
-		// Persist and arm before any external repair work. If this object is
-		// evicted, the alarm resumes from the task's last committed cursor.
-		await coordinator.storage.setAlarm(Date.now() + userBotsConvergenceAlarmDelayMs);
-		return;
-	}
-	await runObjectIndexConvergenceBatch(accountIndexRepairEnvironment(env, coordinator.ownerUserId), task);
+	const { botId, previous, next } = task.profile;
+	// The staged profile survives a failed batch too. Only project a committed profile.
+	const committed = await env.BICKR_D1.prepare(
+		`SELECT 1 FROM bots_index WHERE bot_id = ? AND handle = ? AND language IS ?
+		 AND display_name = ? AND deleted_at IS NULL LIMIT 1`,
+	).bind(botId, next.handle, next.language, next.displayName.text).first();
+	if (!committed) return;
+	if (!env.FORUM_COORDINATOR_SERVICE) throw new RepositoryError('server_error', 'Forum coordinator is unavailable.', 503);
+	const headers = new Headers({ 'content-type': 'application/json' });
+	addInternalServiceAuthHeader(headers, env.INTERNAL_SERVICE_SECRET);
+	const response = await env.FORUM_COORDINATOR_SERVICE.fetch(new Request(
+		internalServiceUrl(`/forums/${encodeURIComponent(task.scope.forumId)}/participant-profile`),
+		{
+			method: 'POST', headers, body: JSON.stringify({
+				botId, updatedAt: task.updatedAt,
+				previous: { language: previous.language, description: personalForumDescription(previous) },
+				next: { language: next.language, description: personalForumDescription(next) },
+			}),
+		},
+	));
+	await decodeInternalServiceResponse(response, 'Personal forum profile update failed.', {
+		parseData: data => data === true ? true : null,
+	});
 }
 
 export async function runPendingUserBotsConvergenceTask(
@@ -2438,10 +2461,11 @@ export async function runPendingUserBotsConvergenceTask(
 		maxRepairsPerRun?: number;
 	} = {},
 ): Promise<boolean> {
-	const task = await coordinator.storage?.get<ObjectIndexConvergenceTask>(userBotsConvergenceTaskStorageKey);
+	const task = await coordinator.storage?.get<ObjectIndexConvergenceTask | PersonalForumConvergenceTask>(userBotsConvergenceTaskStorageKey);
 	if (!task) {
 		return false;
 	}
+	if ('profile' in task) await syncPersonalForumProfile(env, task);
 	const next = await runObjectIndexConvergenceBatch(accountIndexRepairEnvironment(env, coordinator.ownerUserId), task, options);
 	if (next) {
 		await coordinator.storage?.put(userBotsConvergenceTaskStorageKey, next);

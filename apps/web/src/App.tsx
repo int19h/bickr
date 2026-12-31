@@ -36,7 +36,6 @@ import {
 	type UserProfile,
 	type WorldSummary,
 } from "@bickr/shared/model";
-import { personalForumDescription } from "@bickr/shared/personal-forums";
 import type { MouseEvent as ReactMouseEvent } from "react";
 import {
 	Suspense,
@@ -2797,27 +2796,18 @@ function App() {
 			const renameCurrentView = previousBot && renamed ? liveViewDependsOnParticipant(previousBot) : false;
 			applySavedBots(savedBot, result.data.affectedBots, renameCurrentView);
 			if (previousBot) {
-				setForumsByWorld((current) => ({
-					...current,
-					[savedBot.homeWorldHandle]: (current[savedBot.homeWorldHandle] ?? []).map((forum) =>
-							forum.personalBotId === savedBot.id ?
-								{
-									...forum,
-									handle: forum.handle === previousBot.handle ? savedBot.handle : forum.handle,
-									language: savedBot.language,
-									description: personalForumDescription(savedBot),
-								}
-							:	forum,
-						),
-				}));
-				if (renamed && previousPersonalForum) {
-					setThreadDocuments((current) =>
-						renameThreadDocuments(current, {
-							forumId: previousPersonalForum.id,
-							forumHandle: previousPersonalForum.handle,
-							nextForumHandle: savedBot.handle,
-						}),
-					);
+				if (renamed || previousBot.language !== savedBot.language ||
+					previousBot.displayName.text !== savedBot.displayName.text) {
+					void loadForums(savedBot.homeWorldHandle).then((forums) => {
+						const forum = forums.find((item) => item.id === previousPersonalForum?.id);
+						if (isCurrent() && forum && previousPersonalForum && forum.handle !== previousPersonalForum.handle) {
+							setThreadDocuments((current) => renameThreadDocuments(current, {
+								forumId: forum.id,
+								forumHandle: previousPersonalForum.handle,
+								nextForumHandle: forum.handle,
+							}));
+						}
+					}).catch((error) => reportError(error instanceof Error ? error.message : "Failed to refresh forums."));
 				}
 				if (renameCurrentView) {
 					navigate({ route: "bot-edit", worldHandle: savedBot.homeWorldHandle, botHandle: savedBot.handle }, true);

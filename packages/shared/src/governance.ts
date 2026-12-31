@@ -531,9 +531,9 @@ async function forumDocumentById(
 	forumId: string,
 ): Promise<ForumDocument> {
 	const row = await db
-		.prepare(`SELECT deleted_at AS deletedAt FROM forums_index WHERE forum_id = ?`)
+		.prepare(`SELECT handle, deleted_at AS deletedAt FROM forums_index WHERE forum_id = ?`)
 		.bind(forumId)
-		.first<{ deletedAt: string | null }>();
+		.first<{ handle: string; deletedAt: string | null }>();
 	if (!row || row.deletedAt) {
 		throw new RepositoryError("not_found", "Forum not found.", 404);
 	}
@@ -541,7 +541,8 @@ async function forumDocumentById(
 	if (!forum || forum.deletedAt) {
 		throw new RepositoryError("not_found", "Forum not found.", 404);
 	}
-	return normalizeForumDefaults(forum);
+	// The participant rename publishes both handles atomically before KV convergence.
+	return normalizeForumDefaults(forum.personalBotId ? { ...forum, handle: row.handle } : forum);
 }
 
 function assertWorldOwner(world: WorldDocument, userId: string): void {

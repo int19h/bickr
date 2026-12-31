@@ -460,7 +460,8 @@ async function repairIndexProjection(
 			return;
 		}
 		case "forum": {
-			const projected = await upsertForumIndexProjection(env.BICKR_D1, document);
+			// The participant rename may commit after this repair's read.
+			const projected = await upsertForumIndexProjection(env.BICKR_D1, document, { preservePersonalHandle: true });
 			if (projected.deletedAt) {
 				await deleteSearchVector(env, "forum", projected.id);
 			} else {

@@ -110,7 +110,7 @@ import {
 	mergeThreadSettings,
 	threadSettingsHasValues,
 } from "./thread-policy";
-import { personalForumDescription } from "./personal-forums";
+import { personalForumDescription, type PersonalForumProfileUpdate } from "./personal-forums";
 import { escapeLike, upsertBotSearchIndex, upsertForumSearchIndex, upsertWorldSearchIndex } from "./search";
 import {
 	type D1DatabaseLike,
@@ -1676,6 +1676,7 @@ async function updateBot(
 	userId: string,
 	input: UpdateBotInput,
 	now = new Date().toISOString(),
+	stagePersonalForumProfile?: (forumId: string, profile: PersonalForumProfileUpdate) => Promise<void>,
 ): Promise<BotSummary> {
 	assertContextWindowTokens(input.tickSettings?.contextWindowTokens);
 	if (input.instructionLanguage !== undefined) {
@@ -1723,34 +1724,31 @@ async function updateBot(
 	assertContextWindowTokens(updated.tickSettings.contextWindowTokens);
 	assertTickTokenBudget(updated.tickSettings);
 	const effectiveUpdated = canInheritProfile ? await effectiveBotDocument(kv, db, updated) : effectiveStandaloneBot(updated);
-	const personalForumUpdate = await personalForumUpdateForBotProfile(kv, db, bot, effectiveUpdated, now);
-
-	const projectionStatements = personalForumUpdate
-		? [
-			botIndexUpdateStatement(db, effectiveUpdated),
-			db
-				.prepare(
-					`UPDATE forums_index
-					 SET handle = ?, language = ?, description = ?, description_lang = ?, updated_at = ?
-					 WHERE forum_id = ? AND deleted_at IS NULL`,
-				)
-				.bind(
-					personalForumUpdate.updated.handle,
-					personalForumUpdate.updated.language,
-					localizedTextSql(personalForumUpdate.updated.description),
-					localizedTextLangSql(personalForumUpdate.updated.description),
-					now,
-					personalForumUpdate.updated.id,
-				),
-			db
-				.prepare(`UPDATE threads_index SET forum_handle = ? WHERE forum_id = ? AND deleted_at IS NULL`)
-				.bind(personalForumUpdate.updated.handle, personalForumUpdate.updated.id),
-			objectIndexScopeStaleStatement(db, {
-				kind: "forum",
-				forumId: personalForumUpdate.updated.id,
-			}),
-		]
-		: [botIndexUpdateStatement(db, effectiveUpdated)];
+	const previous = canInheritProfile ? await effectiveBotDocument(kv, db, bot) : bot;
+	const personalForumId = previous.handle !== effectiveUpdated.handle || previous.language !== effectiveUpdated.language ||
+		!localizedTextEqual(previous.displayName, effectiveUpdated.displayName)
+		? (await db.prepare(
+			`SELECT forum_id AS id FROM forums_index WHERE personal_bot_id = ? AND deleted_at IS NULL LIMIT 1`,
+		).bind(bot.id).first<{ id: string }>())?.id
+		: undefined;
+	if (personalForumId && stagePersonalForumProfile) {
+		const profile = ({ handle, language, displayName }: BotDocument) => ({ handle, language, displayName });
+		await stagePersonalForumProfile(personalForumId, { botId: bot.id, previous: profile(previous), next: profile(effectiveUpdated) });
+	}
+	const projectionStatements = [botIndexUpdateStatement(db, effectiveUpdated)];
+	if (personalForumId && nextHandle !== bot.handle) {
+		// Keep the matching handle rename atomic with the participant's claim.
+		// The forum queue updates its own editable fields independently.
+		projectionStatements.push(
+			db.prepare(`UPDATE forums_index SET handle = ?, updated_at = ?
+				WHERE forum_id = ? AND handle = ? AND deleted_at IS NULL`)
+				.bind(nextHandle, now, personalForumId, bot.handle),
+			db.prepare(`UPDATE threads_index SET forum_handle = (SELECT handle FROM forums_index WHERE forum_id = ?)
+				WHERE forum_id = ? AND deleted_at IS NULL`)
+				.bind(personalForumId, personalForumId),
+			objectIndexScopeStaleStatement(db, { kind: "forum", forumId: personalForumId }),
+		);
+	}
 	if (nextHandle !== bot.handle) {
 		try {
 			await db.batch([
@@ -1773,6 +1771,14 @@ async function updateBot(
 				}),
 			]);
 		} catch (error) {
+			if (personalForumId && isD1UniqueConstraintError(error)) {
+				const forum = await db.prepare(
+					`SELECT forum_id AS id FROM forums_index WHERE world_id = ? AND handle = ? AND deleted_at IS NULL LIMIT 1`,
+				).bind(bot.homeWorldId, nextHandle).first<{ id: string }>();
+				if (forum && forum.id !== personalForumId) {
+					throw new RepositoryError("conflict", "A forum with that handle already exists in this world.", 409);
+				}
+			}
 			throw await identityClaimConflict(db, {
 				kind: "bot_handle", scope: bot.homeWorldId, value: nextHandle,
 				entityKind: "bot", entityId: bot.id,
@@ -3622,69 +3628,6 @@ async function botForOwner(
 	return normalizeBotDefaults(bot);
 }
 
-type PersonalForumUpdate = {
-	updated: ForumDocument;
-};
-
-async function personalForumUpdateForBotProfile(
-	kv: KVNamespaceLike,
-	db: D1DatabaseLike,
-	previousBot: BotDocument,
-	updatedBot: BotDocument,
-	now: string,
-): Promise<PersonalForumUpdate | null> {
-	const row = await db
-		.prepare(
-			`SELECT forum_id AS id, handle
-			 FROM forums_index
-			 WHERE personal_bot_id = ? AND deleted_at IS NULL`,
-		)
-		.bind(previousBot.id)
-		.first<{ id: string; handle: string }>();
-	if (!row) {
-		return null;
-	}
-	const nextForumHandle = row.handle === previousBot.handle ? updatedBot.handle : row.handle;
-
-	if (nextForumHandle !== row.handle) {
-		const existing = await db
-			.prepare(
-				`SELECT forum_id AS id
-				 FROM forums_index
-				 WHERE world_id = ? AND handle = ? AND deleted_at IS NULL`,
-			)
-			.bind(previousBot.homeWorldId, nextForumHandle)
-			.first<{ id: string }>();
-		if (existing && existing.id !== row.id) {
-			throw new RepositoryError("conflict", "A forum with that handle already exists in this world.", 409);
-		}
-	}
-
-	const forum = await readJson<ForumDocument>(kv, kvKeys.forum(row.id));
-	if (!forum || forum.deletedAt) {
-		throw new RepositoryError("server_error", "Personal forum document is missing.", 500);
-	}
-	const current = normalizeForumDefaults(forum);
-	const description = personalForumDescription(updatedBot);
-	if (
-		current.handle === nextForumHandle &&
-		current.language === updatedBot.language &&
-		localizedTextEqual(current.description, description)
-	) {
-		return null;
-	}
-	return {
-		updated: {
-			...current,
-			handle: nextForumHandle,
-			language: updatedBot.language,
-			description,
-			revision: forum.revision + 1,
-			updatedAt: now,
-		},
-	};
-}
-
 const maxCloneChainDepth = 16;
 
 type EffectiveBotContext = {
@@ -4231,7 +4174,7 @@ export async function upsertWorldIndexProjection(
 export async function upsertForumIndexProjection(
 	db: D1DatabaseLike,
 	forum: ForumDocument,
-	options: { requireActiveOwner?: boolean } = {},
+	options: { requireActiveOwner?: boolean; preservePersonalHandle?: boolean } = {},
 ): Promise<ForumDocument> {
 	const normalized = normalizeForumDefaults(forum);
 	const result = await forumIndexProjectionStatement(db, normalized, options).run();
@@ -4243,7 +4186,7 @@ export async function upsertForumIndexProjection(
 export function forumIndexProjectionStatement(
 	db: D1DatabaseLike,
 	forum: ForumDocument,
-	options: { requireActiveOwner?: boolean } = {},
+	options: { requireActiveOwner?: boolean; preservePersonalHandle?: boolean } = {},
 ): D1PreparedStatementLike {
 	const normalized = normalizeForumDefaults(forum);
 	return db
@@ -4256,7 +4199,9 @@ export function forumIndexProjectionStatement(
 			WHERE ${options.requireActiveOwner ? "EXISTS (SELECT 1 FROM users_index WHERE user_id = ? AND deleted_at IS NULL AND lifecycle_state = 'active') AND EXISTS (SELECT 1 FROM worlds_index WHERE world_id = ? AND deleted_at IS NULL AND lifecycle_state = 'active')" : "1"}
 			ON CONFLICT(forum_id) DO UPDATE SET
 				world_handle = excluded.world_handle,
-				handle = excluded.handle,
+				handle = ${options.preservePersonalHandle && normalized.personalBotId && !normalized.deletedAt
+					? "forums_index.handle"
+					: "excluded.handle"},
 				language = excluded.language,
 				description = excluded.description,
 				description_lang = excluded.description_lang,

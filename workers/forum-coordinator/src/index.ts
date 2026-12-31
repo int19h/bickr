@@ -59,7 +59,7 @@ import {
 	type CommentAvatarOverlay,
 } from "@bickr/shared/social";
 import { pruneBotInferenceUsage } from "@bickr/shared/token-spend";
-import { type CommentDocument, type ThreadDocument, type WorldDocument } from "@bickr/shared/model";
+import { type CommentDocument, type LocalizedText, type LanguageTag, type ThreadDocument, type WorldDocument } from "@bickr/shared/model";
 import {
 	addInternalServiceAuthHeader,
 	decodeInternalServiceResponse,
@@ -680,6 +680,42 @@ async function handleForumCoordinatorMutation(
 			forumId: forum.id,
 		}, { runInitialBatch: false });
 		return ok({ forum, coordinator: coordinator.objectId });
+	}
+
+	const profileMatch = /^\/forums\/([^/]+)\/participant-profile$/.exec(url.pathname);
+	if (request.method === "POST" && profileMatch) {
+		const forumId = decodeURIComponent(profileMatch[1]!);
+		// The owner coordinator sends generated profiles over the authenticated
+		// service binding. D1 holds the latest forum-owned values under this queue.
+		const { botId, updatedAt, previous, next } = await readJsonBody(request) as {
+			botId: string;
+			updatedAt: string;
+			previous: { language: LanguageTag | null; description: LocalizedText };
+			next: { language: LanguageTag | null; description: LocalizedText };
+		};
+		const row = await env.BICKR_D1.prepare(
+			`SELECT language, description, description_lang AS descriptionLang FROM forums_index
+			 WHERE forum_id = ? AND personal_bot_id = ? AND deleted_at IS NULL LIMIT 1`,
+		).bind(forumId, botId).first<{ language: string | null; description: string; descriptionLang: string | null }>();
+		if (!row) return ok(true);
+		const language = row.language === previous.language ? next.language : row.language;
+		const generated = row.description === previous.description.text && row.descriptionLang === previous.description.lang;
+		const description = generated ? next.description.text : row.description;
+		const descriptionLang = generated ? next.description.lang : row.descriptionLang;
+		const stale = env.BICKR_D1.prepare(
+			`UPDATE objects_index SET index_version = 0 WHERE object_id = ? AND deleted_at IS NULL`,
+		).bind(forumId);
+		if (language !== row.language || description !== row.description || descriptionLang !== row.descriptionLang) {
+			await env.BICKR_D1.batch([
+				env.BICKR_D1.prepare(`UPDATE forums_index SET language = ?, description = ?, description_lang = ?, updated_at = ?
+					WHERE forum_id = ? AND deleted_at IS NULL`).bind(language, description, descriptionLang, updatedAt, forumId),
+				stale,
+			]);
+		} else {
+			await stale.run();
+		}
+		await repairOwnedObjectIndex(env, { entityType: "forum", id: forumId, documentUpdatedAt: updatedAt });
+		return ok(true);
 	}
 
 	const forumCreateMatch = /^\/worlds\/([^/]+)\/forums$/.exec(url.pathname);
