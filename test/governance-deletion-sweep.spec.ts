@@ -21,6 +21,7 @@ import {
 	seedWorld,
 	testEnv,
 } from "./helpers/index-harness";
+import { runPendingGovernanceDeletionTask } from "../workers/forum-coordinator/src/index";
 import { clearKv } from "./helpers/d1-schema";
 
 beforeEach(async () => {
@@ -29,6 +30,36 @@ beforeEach(async () => {
 });
 
 describe("coordinator-routed governance deletion", () => {
+	it("keeps a world deletion pending until the forum acknowledges soft deletion", async () => {
+		const cookie = await authCookie();
+		await seedWorld(cookie);
+		const forum = await createForumForTest(cookie, "deletion-ack");
+		const context = coordinatorContext(forum.worldId);
+		const task = { kind: "world_forums", worldId: forum.worldId, deletedAt: "2026-10-02T12:00:00.000Z" };
+		await context.storage.put("governance-deletion-task", task);
+		let acknowledge = false;
+		const env = {
+			...coordinatorEnv(testEnv.BICKR_KV),
+			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+			FORUM_COORDINATOR: {
+				idFromName: (id: string) => id as unknown as DurableObjectId,
+				get: (id: DurableObjectId) => ({
+					fetch: async () => {
+						const document = await requiredForumDocument(id.toString());
+						return Response.json({ ok: true, data: {
+							forum: acknowledge ? { ...document, deletedAt: task.deletedAt } : document,
+						} });
+					},
+				}),
+			} as unknown as DurableObjectNamespace,
+		};
+		await expect(runPendingGovernanceDeletionTask(env, context)).rejects.toThrow();
+		expect(await context.storage.get("governance-deletion-task")).toEqual(task);
+		acknowledge = true;
+		await expect(runPendingGovernanceDeletionTask(env, context)).resolves.toBe(true);
+		expect(await context.storage.get("governance-deletion-task")).toBeUndefined();
+	});
+
 	it.each(["put", "setAlarm"] as const)("recovers a committed forum deletion after durable storage %s fails", async (failure) => {
 		const cookie = await authCookie();
 		await seedWorld(cookie);
