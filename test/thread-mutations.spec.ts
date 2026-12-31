@@ -40,6 +40,43 @@ async function expectCommittedResultUnavailable(response: Response): Promise<voi
 }
 
 describe("durable thread mutations", () => {
+	it.each(["queued", "staging"])("rejects a comment if maintenance starts while %s", async (phase) => {
+		const f = await fixture();
+		const held = deferred<void>();
+		const release = deferred<void>();
+		class HeldQueue extends ExclusiveOperationQueue {
+			override run<T>(operation: () => Promise<T>): Promise<T> {
+				return super.run(async () => {
+					held.resolve();
+					await release.promise;
+					return operation();
+				});
+			}
+		}
+		const context = f.context();
+		const env = { ...f.env };
+		if (phase === "queued") {
+			context.queue = new HeldQueue();
+		} else {
+			env.BICKR_D1 = interceptD1(testEnv.BICKR_D1, async sqls => {
+				if (sqls.some(sql => sql.includes("SELECT read_only AS readOnly FROM forums_index"))) {
+					held.resolve();
+					await release.promise;
+				}
+			});
+		}
+		const pending = handleForumCoordinatorRequest(f.post(phase), env, context);
+		await held.promise;
+		await testEnv.BICKR_D1.prepare("UPDATE maintenance_control SET enabled = 1, activated_at = ? WHERE id = 1")
+			.bind("2026-12-01T00:00:00.000Z").run();
+		release.resolve();
+		const response = await pending;
+		expect(response.status).toBe(503);
+		expect(await response.json()).toMatchObject({ error: "maintenance" });
+		expect(f.durable.values.size).toBe(0);
+		expect((await readThread(testEnv.BICKR_KV, f.thread.id)).comments).toHaveLength(1);
+	});
+
 	it("retains a replacement receipt when an old expiry entry survives the cleanup budget", async () => {
 		const durable = memoryDurableStorage();
 		const oldTime = Date.now() - 31 * 24 * 60 * 60_000;
