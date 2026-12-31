@@ -3422,6 +3422,7 @@ describe("MCP endpoint", () => {
 		};
 		const dirtyComment = {
 			id: "cmt_attr_mcp",
+			parentCommentId: "cmt_root",
 			threadId: "thr_attr_mcp",
 			worldId: "w_mcp",
 			forumId: "frm_mcp",
@@ -3463,9 +3464,9 @@ describe("MCP endpoint", () => {
 						forumId: "frm_mcp",
 						forumHandle: "general",
 						title: { lang: "en", text: "Attr thread" },
-						rootCommentId: "cmt_attr_mcp",
+						rootCommentId: "cmt_root",
 						extraThreadCanary: "LEAK_THREAD_FIELD",
-						comments: [dirtyComment],
+						comments: [{ ...dirtyComment, id: "cmt_root", parentCommentId: undefined }, dirtyComment],
 						commentCount: 1,
 						voteScore: 0,
 						recentCommentCount: 1,
@@ -3510,8 +3511,8 @@ describe("MCP endpoint", () => {
 		expect(result.isError).toBeUndefined();
 		expect(Object.keys(result.structuredContent)).toEqual(["ok", "data"]);
 		expect(Object.keys(result.structuredContent.data ?? {})).toEqual(["thread", "comment"]);
-		expect(result.structuredContent.data?.thread?.comments?.[0]?.inferenceAttribution).toEqual(expectedAttribution);
-		expect(result.structuredContent.data?.comment).toEqual(result.structuredContent.data?.thread?.comments?.[0]);
+		expect(result.structuredContent.data?.thread?.comments?.[1]?.inferenceAttribution).toEqual(expectedAttribution);
+		expect(result.structuredContent.data?.comment).toEqual(result.structuredContent.data?.thread?.comments?.[1]);
 		const parsedText = JSON.parse(result.content[0]!.text) as Record<string, unknown>;
 		expect(parsedText).toEqual(result.structuredContent);
 		expect(JSON.stringify(result)).not.toMatch(/LEAK_|coordinator/i);
@@ -3544,7 +3545,7 @@ describe("MCP endpoint", () => {
 		};
 		expect(bulkResult.isError).toBeUndefined();
 		const opResult = bulkResult.structuredContent.results[0]!.result;
-		expect(opResult.data.comment).toEqual(opResult.data.thread.comments[0]);
+		expect(opResult.data.comment).toEqual(opResult.data.thread.comments[1]);
 		expect(opResult.data.comment.inferenceAttribution).toEqual(expectedAttribution);
 		expect(JSON.parse(bulkResult.content[0]!.text)).toEqual(bulkResult.structuredContent);
 		expect(JSON.stringify(bulkResult)).not.toMatch(/LEAK_|coordinator/i);
@@ -3582,6 +3583,42 @@ describe("MCP endpoint", () => {
 			createdAt: ts,
 			updatedAt: ts,
 		});
+
+		const original = makeThreadDoc("thr_A", "root", "Opening post");
+		const root = original.comments[0]!;
+		const reply = { ...root, id: "reply", parentCommentId: root.id };
+		const nested = { ...reply, id: "nested", parentCommentId: reply.id };
+		const other = { ...reply, id: "other", authorBotId: "bot_other" };
+		const thread = { ...original, comments: [root, reply, nested, other] };
+		const cases = [
+			{ operationId: "default", comment: reply },
+			{ operationId: "missing", comment: undefined },
+			{ operationId: "opening", comment: root },
+			{ operationId: "other", comment: other },
+			{ operationId: "wrong-default", comment: nested },
+			{ operationId: "wrong-explicit", comment: reply, parentCommentId: reply.id },
+			{ operationId: "explicit", comment: nested, parentCommentId: reply.id },
+		];
+		let index = 0;
+		const mixed = (await jsonResponse(await callMcp(kv, accessToken, {
+			jsonrpc: "2.0", id: 81, method: "tools/call",
+			params: { name: "create_comment", arguments: {
+				operations: cases.map(({ operationId, parentCommentId }) => ({
+					operationId, parentCommentId, threadId: thread.id, botId: bot.id, body: lt("Reply"),
+				})),
+			} },
+		}, {
+			BICKR_D1: ownedBotD1,
+			FORUM_COORDINATOR_SERVICE: { fetch: async () =>
+				Response.json({ ok: true, data: { thread, comment: cases[index++]!.comment } }, { status: 201 }) },
+			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+		}))).result;
+		expect(mixed).toMatchObject({ structuredContent: {
+			succeeded: 2, indeterminate: 5, failed: 0,
+			results: cases.map(({ operationId }) => ({
+				operationId, status: ["default", "explicit"].includes(operationId) ? "succeeded" : "indeterminate",
+			})),
+		} });
 
 		// 1. Cross-thread receipt: requested thread-A, service returned complete receipt for thread-B -> withheld, indeterminate / isError.
 		const crossThreadService = {
@@ -3832,6 +3869,7 @@ describe("MCP endpoint", () => {
 			createdAt: ts,
 			updatedAt: ts,
 		}));
+		let threadCalls = 0;
 		const createThreadStaleHandleRes = (await jsonResponse(await callMcp(kv, accessToken, {
 			jsonrpc: "2.0",
 			id: 122,
@@ -3846,6 +3884,9 @@ describe("MCP endpoint", () => {
 						botId: bot.id,
 						title: { lang: "en", text: "Title" },
 						body: { lang: "en", text: "Body" },
+					}, {
+						operationId: "t-wrong-author", worldHandle: "new-world", forumHandle: "general",
+						botId: bot.id, title: lt("Title"), body: lt("Body"),
 					}],
 				},
 			},
@@ -3861,6 +3902,7 @@ describe("MCP endpoint", () => {
 						forumHandle: "general",
 						comments: [{
 							...makeThreadDoc("thr_new", "cmt_new", "Body").comments[0],
+							authorBotId: threadCalls++ === 0 ? bot.id : "bot_other",
 							worldId: "w_A",
 							forumId: "frm_A",
 						}],
@@ -3871,7 +3913,10 @@ describe("MCP endpoint", () => {
 			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
 		}))).result as { isError?: boolean; structuredContent: Record<string, unknown> };
 		expect(createThreadStaleHandleRes.isError).toBeUndefined();
-		expect(createThreadStaleHandleRes.structuredContent).toMatchObject({ succeeded: 1, failed: 0, indeterminate: 0 });
+		expect(createThreadStaleHandleRes.structuredContent).toMatchObject({
+			succeeded: 1, failed: 0, indeterminate: 1,
+			results: [{ status: "succeeded" }, { status: "indeterminate" }],
+		});
 
 		const createThreadWrongForumIdRes = (await jsonResponse(await callMcp(kv, accessToken, {
 			jsonrpc: "2.0",
@@ -4333,7 +4378,8 @@ describe("MCP endpoint", () => {
 			FORUM_COORDINATOR_SERVICE: {
 				fetch: async () => {
 					const threadA = makeThreadDoc("thr_A", "cmt_A", "crop body");
-					return Response.json({ ok: true, data: { thread: threadA, comment: threadA.comments[0] } }, { status: 201 });
+					const comment = { ...threadA.comments[0], id: "reply", parentCommentId: threadA.rootCommentId };
+					return Response.json({ ok: true, data: { thread: { ...threadA, comments: [...threadA.comments, comment] }, comment } }, { status: 201 });
 				},
 			},
 			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",

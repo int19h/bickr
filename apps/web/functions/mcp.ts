@@ -1557,21 +1557,20 @@ function matchesMutationReceiptIdentity(
 				&& dispatchState.expectedForumId !== undefined
 				&& projectedThread.worldId === dispatchState.expectedWorldId
 				&& projectedThread.forumId === dispatchState.expectedForumId
+				&& projectedThread.comments.find((item) => item.id === projectedThread.rootCommentId)?.authorBotId === text(args.botId, "Bot ID")
 			);
 		case "create_comment": {
 			if (!projectedThread) return false;
 			if (typeof args.threadId !== "string" || projectedThread.id !== args.threadId.trim()) {
 				return false;
 			}
-			if (
-				typeof args.parentCommentId === "string"
-				&& args.parentCommentId.trim()
-				&& matchedNamedComment !== null
-				&& matchedNamedComment.parentCommentId !== args.parentCommentId.trim()
-			) {
-				return false;
-			}
-			return true;
+			const parent = typeof args.parentCommentId === "string" && args.parentCommentId.trim()
+				? args.parentCommentId.trim()
+				: projectedThread.rootCommentId;
+			return matchedNamedComment !== null
+				&& matchedNamedComment.id !== projectedThread.rootCommentId
+				&& matchedNamedComment.authorBotId === text(args.botId, "Bot ID")
+				&& matchedNamedComment.parentCommentId === parent;
 		}
 		case "vote": {
 			if (!projectedThread) return false;
