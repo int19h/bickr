@@ -252,6 +252,38 @@ it('uses the ordinary selection immediately when older history is too small to c
 	expect([retired(older), retired(fresh)]).toEqual([true, true]);
 });
 
+it.each([4, 12, 24])('reloads remaining rows once per batch across %i compaction groups', async (count) => {
+	const { runtime, participant } = harness();
+	for (let index = 0; index < count; index++) oldReply('A reply', 30);
+	const rows = store.activeLoopMessageRows().reverse();
+	const deleted = oldReply('Deleted during compaction', 30);
+	const compacted = oldReply('Absorbed during compaction', 30);
+	const candidates = [...rows, ...store.activeLoopMessageRows().slice(-2)];
+	const reads = vi.spyOn(storage.sql, 'exec');
+	const seen: number[] = [];
+	runtime.compactionRowSelectionForEstimatedBudget = (
+		_context: unknown, _bot: unknown, _settings: unknown, available: typeof rows,
+	) => ({ rows: available.slice(0, 1) });
+	runtime.compactLoopMessageRows = async (
+		_context: unknown, _bot: unknown, _settings: unknown, _runId: string, _signal: AbortSignal, selected: typeof rows,
+	) => {
+		const current = selected[0]!;
+		seen.push(current.seq);
+		if (seen.length === 1) {
+			storage.database.prepare("UPDATE loop_messages SET deleted_at = '2026-12-01' WHERE seq = ?").run(deleted);
+			storage.database.prepare('UPDATE loop_messages SET compacted_by = ? WHERE seq = ?').run(current.seq, compacted);
+			storage.database.prepare('UPDATE loop_messages SET token_estimate = 777 WHERE seq = ?').run(rows[1]!.seq);
+		} else if (seen.length === 2) {
+			expect(current.token_estimate).toBe(777);
+		}
+		return selected;
+	};
+
+	await runtime.compactLoopMessageBatchesForSession(testResultContext, participant, settings, visit, signal, candidates, 'manual', {});
+	expect(seen).toEqual(rows.map(row => row.seq));
+	expect(reads.mock.calls.filter(([sql]) => sql.includes('FROM loop_messages'))).toHaveLength(count - 1);
+});
+
 it('admits after three compactions while retaining the fresh input', async () => {
 	const { admit, compactions } = harness(4_000);
 	for (const n of [1, 2, 3]) oldReply(`Older reply ${n}`, 34_000);

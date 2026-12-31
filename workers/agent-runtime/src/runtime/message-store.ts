@@ -52,6 +52,14 @@ import type {
  */
 const loopMessageDeleteStatementWidth = 100;
 
+const loopMessageRowSelect = `SELECT m.seq, m.position, m.run_id, m.role, m.message_json, m.tool_result_view_json, m.tool_result_view_version, m.origin, m.status,
+	       m.token_estimate, m.stream_seq, m.display_event_seq, display.type AS display_event_type,
+	       display.payload_json AS display_event_payload_json, m.compacted_by, m.deleted_at,
+	       m.ledger_pruned_at, m.created_at,
+	       CASE WHEN EXISTS (SELECT 1 FROM loop_message_logs l WHERE l.message_seq = m.seq) THEN 1 ELSE 0 END AS has_logs
+	FROM loop_messages m
+	LEFT JOIN events display ON display.seq = m.display_event_seq`;
+
 type ExpiredLoopMessageRow = {
 	seq: number;
 	compactedBy: number | null;
@@ -547,20 +555,22 @@ export class RuntimeMessageStore {
 	}
 
 	loopMessageRow(seq: number): LoopMessageRow | undefined {
-		return this.storage.sql
-			.exec<LoopMessageRow>(
-				`SELECT m.seq, m.position, m.run_id, m.role, m.message_json, m.tool_result_view_json, m.tool_result_view_version, m.origin, m.status,
-				        m.token_estimate, m.stream_seq, m.display_event_seq, display.type AS display_event_type,
-				        display.payload_json AS display_event_payload_json, m.compacted_by, m.deleted_at,
-				        m.ledger_pruned_at, m.created_at,
-				        CASE WHEN EXISTS (SELECT 1 FROM loop_message_logs l WHERE l.message_seq = m.seq) THEN 1 ELSE 0 END AS has_logs
-				 FROM loop_messages m
-				 LEFT JOIN events display ON display.seq = m.display_event_seq
-				 WHERE m.seq = ?
-				 LIMIT 1`,
-				seq,
-			)
-			.toArray()[0];
+		return this.storage.sql.exec<LoopMessageRow>(`${loopMessageRowSelect} WHERE m.seq = ? LIMIT 1`, seq).toArray()[0];
+	}
+
+	reloadActiveLoopMessageRows(seqs: number[]): LoopMessageRow[] {
+		if (!seqs.length) return [];
+		// A single JSON array avoids the SQL variable limit. Keep the caller's
+		// selection order and exclude rows retired during the provider call.
+		const current = this.storage.sql.exec<LoopMessageRow>(
+			`${loopMessageRowSelect} WHERE m.seq IN (SELECT value FROM json_each(?))`,
+			JSON.stringify(seqs),
+		).toArray();
+		const bySeq = new Map(current.map(row => [row.seq, row]));
+		return seqs.flatMap(seq => {
+			const row = bySeq.get(seq);
+			return row && !row.deleted_at && row.compacted_by == null ? [row] : [];
+		});
 	}
 
 	recordLoopMessageLog(messageSeq: number, kind: BotLoopMessageLogKind, text: string): void {
