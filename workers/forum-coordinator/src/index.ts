@@ -145,6 +145,7 @@ const {
 } = coordinatorGovernanceMutations;
 
 export interface Env {
+	THREAD_PROBE_UNTIL_MS?: string;
 	BICKR_D1: D1Database;
 	BICKR_KV: KVNamespace;
 	AI?: Ai;
@@ -163,6 +164,9 @@ type ForumCoordinatorEnv = Pick<Env, "AI" | "BICKR_D1" | "BICKR_KV" | "BICKR_SEA
 	Partial<Pick<Env, "FORUM_COORDINATOR" | "WORLD_COORDINATOR" | "AGENT_RUNTIME_SERVICE" | "INTERNAL_SERVICE_SECRET">> & { contentIdDb?: Env["BICKR_D1"] };
 
 type CoordinatorContext = {
+	profileTurn?: boolean;
+	probe?: (phase: string, count?: number) => void;
+	deliveryDb?: D1Database;
 	receiptReply?: CompactThreadMutationReply;
 	stagingMutation?: boolean;
 	cache?: ThreadFreshCacheRef;
@@ -236,6 +240,7 @@ export class WorldCoordinator {
 }
 
 export class ForumCoordinator {
+	private probeBudget = 200;
 	private readonly state: DurableObjectState;
 	private readonly env: Env;
 	private readonly queue = new ExclusiveOperationQueue();
@@ -250,7 +255,13 @@ export class ForumCoordinator {
 		if (!isTrustedInternalServiceRequest(request, this.env.INTERNAL_SERVICE_SECRET)) {
 			return forumCoordinatorNotFoundResponse();
 		}
+		const remaining = Number(this.env.THREAD_PROBE_UNTIL_MS) - Date.now();
+		const url = new URL(request.url);
+		const profileTurn = remaining > 0 && remaining <= 900_000 && this.probeBudget > 0 &&
+			(isThreadMutationRequest(request, url) || url.pathname.startsWith("/maintenance/thread-mutations/"));
+		if (profileTurn) this.probeBudget--;
 		return handleForumCoordinatorRequest(request, this.env, {
+			profileTurn,
 			cache: this.threadFreshCache,
 			objectId: this.state.id.toString(),
 			queue: this.queue,
@@ -283,7 +294,7 @@ function withD1Boundary(env: Env): Env {
 
 function scheduleHumanNotificationEvents(env: ForumCoordinatorEnv, coordinator: CoordinatorContext, eventIds: string[]) {
 	if (!coordinator.waitUntil) return;
-	for (const eventId of eventIds) scheduleHumanNotificationFanout({ waitUntil: coordinator.waitUntil }, env.BICKR_D1, eventId);
+	for (const eventId of eventIds) scheduleHumanNotificationFanout({ waitUntil: coordinator.waitUntil }, coordinator.deliveryDb ?? env.BICKR_D1, eventId);
 }
 
 function humanNotificationEventOptions(env: ForumCoordinatorEnv, coordinator: CoordinatorContext) {
@@ -292,6 +303,96 @@ function humanNotificationEventOptions(env: ForumCoordinatorEnv, coordinator: Co
 			if (coordinator.stagingMutation) coordinator.humanNotificationEventIds?.push(eventId);
 			else scheduleHumanNotificationEvents(env, coordinator, [eventId]);
 		},
+	};
+}
+
+// Temporary test build only. No keys, query text, request fields or exception text.
+function timedTurn(request: Request, env: ForumCoordinatorEnv, ctx: CoordinatorContext, queued: number) {
+	const path = new URL(request.url).pathname;
+	const kind = path === "/votes" ? "vote" : path.endsWith("/commit") ? "handoff" :
+		path.endsWith("/recover") ? "recover" : path.endsWith("/threads") ? "create" :
+		request.method === "DELETE" ? (path.includes("/comments/") ? "deleteComment" : "deleteThread") :
+		path.endsWith("/replies") || path.endsWith("/comments") ? "reply" : "other";
+	const begin = Date.now();
+	const ms = (n: number) => Math.max(0, Math.min(999999, n));
+	const steps: [string, number, number, number][] = [];
+	let omitted = 0, comments = -1, chars = 0, phase = "entry";
+	const calls: Record<string, number> = {};
+	function count(tag: string) { calls[tag] = Math.min(999999, (calls[tag] ?? 0) + 1); }
+	async function time<T>(tag: string, f: () => Promise<T>, units = 1) {
+		const start = Date.now(), label = phase + "." + tag;
+		count(label);
+		const row: [string, number, number, number] = [label, ms(start - begin), -1, ms(units)];
+		if (steps.length < 40) steps.push(row);
+		else omitted++;
+		try { return await f(); } finally { row[2] = ms(Date.now() - start); }
+	}
+	const originals = new WeakMap<D1PreparedStatement, D1PreparedStatement>();
+	function statement(raw: D1PreparedStatement): D1PreparedStatement {
+		const proxy = new Proxy(raw, {
+			get(target, prop) {
+				if (prop === "bind") return (...args: unknown[]) => statement(target.bind(...args));
+				if (prop === "first" || prop === "all" || prop === "run")
+					return (...args: unknown[]) => time(prop, () => Reflect.apply(target[prop], target, args));
+				return Reflect.get(target, prop);
+			},
+		});
+		originals.set(proxy, raw);
+		return proxy;
+	}
+	const db: D1Database = {
+		exec: sql => env.BICKR_D1.exec(sql),
+		withSession: constraint => env.BICKR_D1.withSession(constraint),
+		dump: () => env.BICKR_D1.dump(),
+		prepare: sql => statement(env.BICKR_D1.prepare(sql)),
+		batch: batch => time("batch", () => env.BICKR_D1.batch(batch.map(s => originals.get(s) ?? s)), batch.length),
+	};
+	const kv = new Proxy(env.BICKR_KV, {
+		get(target, prop) {
+			if (prop === "get" || prop === "put" || prop === "delete") return (...args: unknown[]) => {
+				const type = String(args[0]).split(":")[1];
+				const tag = ["forum", "world", "bot", "thread"].includes(type) ? type : "other";
+				if (tag === "thread" && prop === "put" && typeof args[1] === "string") chars = ms(args[1].length);
+				return time(prop + "." + tag, () => Reflect.apply(target[prop], target, args));
+			};
+			return Reflect.get(target, prop);
+		},
+	});
+	function storage<T extends DurableObjectStorage | DurableObjectTransaction>(raw: T, nested = false): T {
+		return new Proxy(raw, {
+			get(target, prop) {
+				if (prop === "transaction" && "transaction" in target)
+					return (f: (tx: DurableObjectTransaction) => Promise<unknown>) =>
+						time("tx", () => target.transaction(tx => f(storage(tx, true))));
+				if (prop === "get" || prop === "put" || prop === "delete" || prop === "list" || prop === "setAlarm" || prop === "deleteAlarm")
+					return (...args: unknown[]) => {
+						const run = () => Reflect.apply(target[prop], target, args);
+						if (!nested && (prop === "list" || prop === "setAlarm" || prop === "deleteAlarm")) return time("do." + prop, run);
+						count(phase + ".do." + prop);
+						return run();
+					};
+				return Reflect.get(target, prop);
+			},
+		});
+	}
+	const probe = (name: string, n?: number) => {
+		phase = name;
+		if (n !== undefined) comments = ms(n);
+		if (steps.length < 40) steps.push([name, ms(Date.now() - begin), 0, 0]);
+		else omitted++;
+	};
+	return async () => {
+		let status = 0;
+		try {
+			const result = await handleForumCoordinatorRequestExclusive(request,
+				{ ...env, BICKR_D1: db, BICKR_KV: kv },
+				{ ...ctx, storage: storage(ctx.storage!), probe, deliveryDb: env.BICKR_D1 });
+			status = result.status;
+			return result;
+		} finally {
+			console.log(JSON.stringify({ event: "thread_turn_v1", kind, status, wait: ms(begin - queued),
+				held: ms(Date.now() - begin), comments, chars, calls, steps, omitted: ms(omitted) }));
+		}
 	};
 }
 
@@ -305,7 +406,10 @@ export async function handleForumCoordinatorRequest(
 		return maintenanceResponse;
 	}
 	const coordinator: CoordinatorContext = typeof context === "string" ? { objectId: context } : context;
-	const operation = () => handleForumCoordinatorRequestExclusive(request, env, coordinator);
+	const queued = Date.now();
+	const operation = () => coordinator.profileTurn && coordinator.storage
+		? timedTurn(request, env, coordinator, queued)()
+		: handleForumCoordinatorRequestExclusive(request, env, coordinator);
 	return coordinator.queue ? coordinator.queue.run(operation) : operation();
 }
 
@@ -325,6 +429,7 @@ async function handleForumCoordinatorRequestExclusive(
 			return ok({ recovered: true });
 		}
 		if (request.method === "POST" && url.pathname === "/maintenance/thread-mutations/commit" && coordinator.storage) {
+			coordinator.probe?.("accept");
 			const plan = await readJsonBody(request) as ThreadMutationPlan;
 			if (!plan.thread || plan.handoffThreadId || !plan.id || !plan.receiptKey.startsWith("thread-mutation/receipt/")) throw new InputError("Invalid thread mutation handoff.");
 			await replayCoordinatorThreadMutation(env, coordinator);
@@ -333,7 +438,9 @@ async function handleForumCoordinatorRequestExclusive(
 				const existing = await readCanonicalThread(coordinator.storage);
 				if (existing?.id === plan.thread.id) return ok({ committed: true, threadId: plan.thread.id });
 				if (existing) throw new RepositoryError("conflict", "This coordinator already owns a different thread.", 409);
+				coordinator.probe?.("commit", plan.thread?.comments.length);
 				await commitThreadMutation(coordinator.storage, env.BICKR_D1, coordinator.objectId, plan);
+				coordinator.probe?.("project");
 				await replayCoordinatorThreadMutation(env, coordinator);
 			}
 			await scheduleCoordinatorAlarmForPendingTasks(coordinator);
@@ -933,6 +1040,7 @@ function okThread(
 	coordinator.receiptReply = { kind: "thread", threadId: payload.thread.id,
 		...(payload.comment ? { commentId: payload.comment.id } : {}), coordinator: coordinator.objectId,
 		status: init?.status ?? 200, allowDeleted: Boolean(payload.thread.deletedAt) };
+	coordinator.probe?.("render", payload.thread.comments.length);
 	const thread = threadWithCurrentAvatars(payload.thread, overlay);
 	// A response that names a single comment names one that is also in the
 	// thread, and consumers do compare the two. It is taken from the hydrated
@@ -990,7 +1098,9 @@ async function threadBeforeMutation(
 	coordinator: CoordinatorContext,
 	threadId: string,
 ): Promise<ThreadDocument | null> {
+	coordinator.probe?.("load");
 	const fresh = await readFreshThread(coordinator, threadId);
+	coordinator.probe?.("stage");
 	if (fresh) {
 		return fresh;
 	}
@@ -2304,8 +2414,10 @@ function isThreadMutationRequest(request: Request, url: URL): boolean {
 
 async function executeDurableThreadMutation(request: Request, env: ForumCoordinatorEnv, coordinator: CoordinatorContext): Promise<Response> {
 	const storage = coordinator.storage!;
+	coordinator.probe?.("identity");
 	const identity = await threadMutationIdentity(request);
 	const receipt = await replayThreadMutationReceipt(storage, identity);
+	coordinator.probe?.(receipt ? "retry" : "recover");
 	try {
 		await replayCoordinatorThreadMutation(env, coordinator);
 	} catch (error) {
@@ -2313,8 +2425,10 @@ async function executeDurableThreadMutation(request: Request, env: ForumCoordina
 		throw new RepositoryError("server_error", "An earlier thread mutation still requires recovery.", 503,
 			{ botIssue: receipt ? unavailableMutationIssue(receipt) : botServiceIssue("issue.service.mutationRecoveryPending", {}) });
 	}
+	coordinator.probe?.("prune");
 	await pruneThreadMutationReceipts(storage);
 	if (receipt) return renderThreadMutationReply(receipt, env, coordinator);
+	coordinator.probe?.("stage");
 	const staged = stageThreadMutation(env.BICKR_KV, env.BICKR_D1);
 	const stagedContext: CoordinatorContext = { ...coordinator, receiptReply: undefined, stagingMutation: true, humanNotificationEventIds: [], cache: { entry: coordinator.cache?.entry ?? null } };
 	const response = await handleForumCoordinatorRequestExclusive(request, {
@@ -2329,10 +2443,13 @@ async function executeDurableThreadMutation(request: Request, env: ForumCoordina
 		humanNotificationEventIds: stagedContext.humanNotificationEventIds,
 		...(creation && thread && env.FORUM_COORDINATOR ? { handoffThreadId: thread.id } : {}),
 	};
+	coordinator.probe?.("commit", plan.thread?.comments.length);
 	await commitThreadMutation(storage, env.BICKR_D1, coordinator.objectId, plan);
 	try {
+		coordinator.probe?.("project");
 		if (coordinator.cache && !creation) coordinator.cache.entry = stagedContext.cache?.entry ?? null;
 		await replayCoordinatorThreadMutation(env, coordinator);
+		coordinator.probe?.("alarm");
 		await scheduleCoordinatorAlarmForPendingTasks(coordinator);
 		return restoreResponse(plan.response);
 	} catch (error) {
@@ -2400,6 +2517,7 @@ function deletedMutationIssue(reply: CompactThreadMutationReply) {
 async function replayCoordinatorThreadMutation(env: ForumCoordinatorEnv, coordinator: CoordinatorContext): Promise<void> {
 	if (!coordinator.storage) return;
 	await replayThreadMutation(coordinator.storage, env.BICKR_D1, env.BICKR_KV, coordinator.objectId, async (threadId, plan) => {
+		coordinator.probe?.("handoff");
 		if (!env.FORUM_COORDINATOR) throw new Error("Thread creation requires its coordinator binding.");
 		const response = await env.FORUM_COORDINATOR.get(env.FORUM_COORDINATOR.idFromName(threadId)).fetch(
 			internalJsonRequest(env, "/maintenance/thread-mutations/commit", plan),
@@ -2420,9 +2538,10 @@ async function replayCoordinatorThreadMutation(env: ForumCoordinatorEnv, coordin
 				},
 			},
 		);
+		coordinator.probe?.("returned");
 	}, eventIds => {
 		if (!coordinator.waitUntil) return;
-		for (const eventId of eventIds) scheduleHumanNotificationFanout({ waitUntil: coordinator.waitUntil }, env.BICKR_D1, eventId);
+		for (const eventId of eventIds) scheduleHumanNotificationFanout({ waitUntil: coordinator.waitUntil }, coordinator.deliveryDb ?? env.BICKR_D1, eventId);
 	});
 }
 
