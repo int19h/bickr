@@ -2240,16 +2240,49 @@ describe("participant detail visits", () => {
 		else expect(box.textContent).toContain("Owner access required");
 	});
 
-	it("drops Scout's private form when a late public reply identifies a different participant", async () => {
-		const { routes, scout } = participantFixture();
+	it.each(["reused", "different"])("keeps Scout's private draft when a late public reply returns another participant at a %s address", async (address) => {
+		const { routes, requests, scout } = participantFixture();
+		const otherOwner = makeUser("usr_other_owner", "other-owner", "Other Owner");
+		const otherHandle = "other-scout";
+		const other = ownerPublicDetail({
+			...scout,
+			id: "bot_other_scout",
+			handle: address === "reused" ? scout.handle : otherHandle,
+			displayName: localizedText("Other Scout", en),
+			shortBio: localizedText("Other bio", en),
+			ownerUserId: otherOwner.id,
+			owner: otherOwner,
+		});
 		const publicReply = holdResponse();
 		routes.set(`GET ${scoutPublicPath}`, () => publicReply.promise);
+		const draftBio = "Scout's unsaved bio";
+		const save = vi.fn<(init?: RequestInit) => Response>(() => okJson({ bot: { ...scout, shortBio: localizedText(draftBio, en) } }));
+		routes.set(`PATCH ${scoutDetailPath}`, save);
 		await openApp(scoutEditPath);
-		expect(textareaWith("Owned bio.")).toBeDefined();
-		await publicReply.resolve(okJson({ bot: ownerPublicDetail({ ...scout, id: "other_scout", ownerUserId: "usr_bob" }) }));
+		await waitForUi(() => Boolean(textareaWith(scout.shortBio.text)));
+		const bio = textareaWith(scout.shortBio.text)!;
+		await setControlValue(bio, draftBio);
+		await publicReply.resolve(okJson({ bot: other }));
 		await flushUi();
-		expect(box.querySelector("textarea")).toBeNull();
-		expect(box.textContent).toContain("Bot edit is owner-only");
+		expect(location.pathname).toBe(scoutEditPath);
+		expect(textareaWith(draftBio)).toBe(bio);
+		expect(box.textContent).toContain(scout.displayName.text);
+		for (const foreign of [other.displayName.text, otherHandle, otherOwner.handle, otherOwner.displayName.text, other.shortBio.text]) {
+			expect(box.innerHTML).not.toContain(foreign);
+		}
+		expect(textareaWith(other.shortBio.text)).toBeUndefined();
+
+		await click("Save changes");
+		expect(requests.filter(request => request.startsWith("PATCH "))).toEqual([`PATCH ${scoutDetailPath}`]);
+		expect(save).toHaveBeenCalledTimes(1);
+		expect(JSON.parse(String(save.mock.calls[0]?.[0]?.body))).toEqual({
+			kind: "owner_edit",
+			id: scout.id,
+			changes: { shortBio: draftBio },
+			expected: { shortBio: scout.shortBio.text },
+		});
+		expect(textareaWith(draftBio)).toBe(bio);
+		expect(findButton(box, "Save changes")?.disabled).toBe(true);
 	});
 
 	it("closes a private avatar dialog on denial and does not reopen it on explicit recovery", async () => {
