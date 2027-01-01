@@ -190,6 +190,29 @@ describe('actual preparation and send boundaries', () => {
 		expect(h.fetch.mock.calls[1]![0].signal.aborted).toBe(true);
 	});
 
+	it('accepts a delayed reply after the ordinary forum timeout and clips an aged lease', async () => {
+		vi.useFakeTimers();
+		vi.spyOn(crypto.subtle, 'digest').mockResolvedValue(new Uint8Array(32).buffer);
+		const h = harness('reply_to_comment', { commentRef: 'c/cmt_root', body: lt('Reply') });
+		const delayed = () => new Promise<Response>(resolve => setTimeout(() => resolve(Response.json({ ok: true, data: 'received' })), 75_000));
+		h.fetch.mockImplementation(delayed);
+		const send = (path: string, lastProgressAt = Date.now()) => h.runtime.forumService(
+			path, bot.id, {}, h.signal.signal, () => {}, undefined, 'run:request:call', lastProgressAt,
+		).catch((error: unknown) => error);
+		const oldBudget = send('/threads/thr_thread/comments');
+		const reply = send('/threads/thr_thread/runtime-replies');
+		await vi.advanceTimersByTimeAsync(serviceBindingTimeoutMs);
+		expect(await oldBudget).toBeInstanceOf(ToolOutcomeUnknownError);
+		expect(h.fetch.mock.calls[0]![0].signal.aborted).toBe(true);
+		expect(h.fetch.mock.calls[1]![0].signal.aborted).toBe(false);
+		await vi.advanceTimersByTimeAsync(15_000);
+		expect(await reply).toBe('received');
+		const aged = send('/threads/thr_thread/runtime-replies', Date.now() - 260_000);
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(await aged).toBeInstanceOf(ToolOutcomeUnknownError);
+		expect(h.fetch).toHaveBeenCalledTimes(3);
+	});
+
 	it.each(replyCases)('retains the submitted target when $name with $target is interrupted before lookup', ({ name, target }) => {
 		const args = { ...target, body: lt('Reply') };
 		const h = harness(name, args);

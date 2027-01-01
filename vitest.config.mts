@@ -1,5 +1,6 @@
 import { localizationPlugin } from './scripts/localization/vite-plugin.ts';
 import { cloudflareTest } from "@cloudflare/vitest-plugin";
+import { kCurrentWorker } from "miniflare";
 import { configDefaults, defineConfig } from "vitest/config";
 
 // One glob, so a file can never be claimed by both the DOM and workerd projects.
@@ -51,8 +52,14 @@ export default defineConfig({
 				plugins: [
 					cloudflareTest({
 						wrangler: { configPath: "./apps/web/wrangler.test.jsonc" },
-						main: "./workers/agent-runtime/src/index.ts",
-						miniflare: { durableObjects: { BOT_RUNTIME: { className: "BotRuntime", useSQLite: true } } },
+						main: "./test/fixtures/workerd-entry.ts",
+						miniflare: {
+							durableObjects: {
+								BOT_RUNTIME: { className: "BotRuntime", useSQLite: true },
+								BURST_FORUM_COORDINATOR: { className: "ForumCoordinator", useSQLite: true },
+							},
+							serviceBindings: { BURST_FORUM_SERVICE: { name: kCurrentWorker, entrypoint: "TestForumService" } },
+						},
 					}),
 				],
 				test: {
