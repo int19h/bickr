@@ -210,10 +210,11 @@ async function loadInternalInferenceCompatibilityProjectionAncestors(
 	configurationIds: readonly string[],
 	expectedGraphRevision: number,
 ): Promise<InferenceConfigurationNode[]> {
+	// Keep the selected IDs and their ancestors ahead of owner-wide entry scans.
 	const result = await db.prepare(
 		`WITH RECURSIVE selected(id) AS (SELECT value FROM json_each(?)), ancestors(id) AS (
 			SELECT entry.configuration_id FROM selected
-			JOIN inference_graph_legacy_projection_entries AS entry
+			CROSS JOIN inference_graph_legacy_projection_entries AS entry
 				ON entry.configuration_id = selected.id AND entry.owner_user_id = ?
 			JOIN inference_graph_legacy_projections AS projection
 				ON projection.owner_user_id = entry.owner_user_id AND projection.graph_revision = ?
@@ -231,7 +232,7 @@ async function loadInternalInferenceCompatibilityProjectionAncestors(
 			CASE WHEN credentials.secret_version = entry.credential_secret_version
 				THEN credentials.secret_value ELSE NULL END AS secretValue, 0 AS depth
 		 FROM ancestors
-		 JOIN inference_graph_legacy_projection_entries AS entry
+		 CROSS JOIN inference_graph_legacy_projection_entries AS entry
 			ON entry.configuration_id = ancestors.id AND entry.owner_user_id = ?
 		 JOIN inference_graph_legacy_projections AS projection
 			ON projection.owner_user_id = entry.owner_user_id AND projection.graph_revision = ?
@@ -945,6 +946,7 @@ export async function loadInternalInferenceConfigurationAncestors(
 	if (configurationIds.length > maximumPageSize) {
 		throw new InferenceGraphRepositoryError("corrupt_graph", "Internal inference configuration batch exceeds its query bound.");
 	}
+	// Visit the selected ancestors before looking up their configuration and credentials.
 	const result = await db.prepare(
 		`WITH RECURSIVE selected(id) AS (SELECT value FROM json_each(?)), ancestors(id) AS (
 			SELECT id FROM selected
@@ -956,9 +958,9 @@ export async function loadInternalInferenceConfigurationAncestors(
 		)
 		SELECT ${pathColumns}, credentials.secret_value AS secretValue, 0 AS depth
 		FROM ancestors
-		JOIN inference_configurations AS configuration
+		CROSS JOIN inference_configurations AS configuration
 			ON configuration.configuration_id = ancestors.id AND configuration.owner_user_id = ?
-		JOIN inference_configuration_credentials AS credentials
+		CROSS JOIN inference_configuration_credentials AS credentials
 			ON credentials.configuration_id = configuration.configuration_id
 			AND credentials.owner_user_id = configuration.owner_user_id
 		ORDER BY configuration.configuration_id ASC LIMIT ?`,
@@ -1034,6 +1036,7 @@ async function loadBoundedInferenceAncestors(
 	if (configurationIds.length > maxSelected) {
 		throw new InferenceGraphRepositoryError("corrupt_graph", "Inference configuration page exceeds its query bound.");
 	}
+	// Visit the selected ancestors before looking up their configuration and credentials.
 	const result = await db.prepare(
 		`WITH RECURSIVE selected(id) AS (SELECT value FROM json_each(?)), ancestors(id) AS (
 			SELECT id FROM selected
@@ -1050,9 +1053,9 @@ async function loadBoundedInferenceAncestors(
 			configuration.custom_name AS customName,
 			${displayNameSql} AS displayName
 		FROM ancestors
-		JOIN inference_configurations AS configuration
+		CROSS JOIN inference_configurations AS configuration
 			ON configuration.configuration_id = ancestors.id AND configuration.owner_user_id = ?
-		JOIN inference_configuration_credentials AS credentials
+		CROSS JOIN inference_configuration_credentials AS credentials
 			ON credentials.configuration_id = configuration.configuration_id
 			AND credentials.owner_user_id = configuration.owner_user_id
 		LEFT JOIN worlds_index AS worlds ON worlds.world_id = configuration.world_id
@@ -1074,10 +1077,11 @@ async function loadBoundedProjectionAncestors(
 	expectedGraphRevision: number,
 ): Promise<BoundedInferenceAncestors> {
 	if (configurationIds.length === 0) return { byId: new Map(), displayNames: new Map(), identities: new Map() };
+	// Keep the selected IDs and their ancestors ahead of owner-wide entry scans.
 	const result = await db.prepare(
 		`WITH RECURSIVE selected(id) AS (SELECT value FROM json_each(?)), ancestors(id) AS (
 			SELECT entry.configuration_id FROM selected
-			JOIN inference_graph_legacy_projection_entries AS entry
+			CROSS JOIN inference_graph_legacy_projection_entries AS entry
 				ON entry.configuration_id = selected.id AND entry.owner_user_id = ?
 			JOIN inference_graph_legacy_projections AS projection
 				ON projection.owner_user_id = entry.owner_user_id AND projection.graph_revision = ?
@@ -1099,7 +1103,7 @@ async function loadBoundedProjectionAncestors(
 				WHEN entry.kind = 'world' THEN 'w/' || worlds.handle
 				WHEN entry.kind = 'bot' THEN 'u/' || bots.handle ELSE entry.custom_name END AS displayName
 		 FROM ancestors
-		 JOIN inference_graph_legacy_projection_entries AS entry
+		 CROSS JOIN inference_graph_legacy_projection_entries AS entry
 			ON entry.configuration_id = ancestors.id AND entry.owner_user_id = ?
 		 JOIN inference_graph_legacy_projections AS projection
 			ON projection.owner_user_id = entry.owner_user_id AND projection.graph_revision = ?

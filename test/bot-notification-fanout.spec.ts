@@ -41,6 +41,50 @@ async function countNotifications(threadId: string) {
 	return (await testEnv.BICKR_D1.prepare(`SELECT count(*) AS count FROM notifications WHERE source_object_id = ?`).bind(`t/${threadId}`).first<{ count: number }>())!.count;
 }
 
+it("looks up publication recipients from the bounded JSON list", async () => {
+	const { author } = await audience(125);
+	const db = testEnv.BICKR_D1;
+	await db.prepare(`INSERT INTO entity_lifecycle_identity_claims (key_kind, key_scope, key_value, entity_kind, entity_id, owner_user_id, claim_state, created_at, updated_at)
+		SELECT 'user_handle', 'global', 'plan-owner-' || value, 'account', 'plan-owner-' || value, 'plan-owner-' || value, 'active', '2026-01-01', '2026-01-01' FROM json_each(?)`)
+		.bind(JSON.stringify(Array.from({ length: 300 }, (_, i) => i))).run();
+	await db.prepare(`INSERT INTO users_index (user_id, handle, display_name, created_at, updated_at)
+		SELECT 'plan-owner-' || value, 'plan-owner-' || value, 'Owner', '2026-01-01', '2026-01-01' FROM json_each(?)`)
+		.bind(JSON.stringify(Array.from({ length: 300 }, (_, i) => i))).run();
+	await db.prepare(`INSERT INTO entity_lifecycle_identity_claims (key_kind, key_scope, key_value, entity_kind, entity_id, owner_user_id, claim_state, created_at, updated_at)
+		SELECT 'bot_handle', b.home_world_id, 'plan-bot-' || j.value, 'bot', 'plan-bot-' || j.value, 'plan-owner-' || j.value, 'active', b.created_at, b.updated_at
+		FROM json_each(?) j CROSS JOIN bots_index b WHERE b.bot_id = ?`)
+		.bind(JSON.stringify(Array.from({ length: 300 }, (_, i) => i)), author.id).run();
+	await db.prepare(`INSERT INTO bots_index (bot_id, home_world_id, home_world_handle, handle, display_name, owner_user_id, short_bio, created_at, updated_at)
+		SELECT 'plan-bot-' || j.value, b.home_world_id, b.home_world_handle, 'plan-bot-' || j.value,
+		b.display_name, 'plan-owner-' || j.value, b.short_bio, b.created_at, b.updated_at
+		FROM json_each(?) j CROSS JOIN bots_index b WHERE b.bot_id = ?`)
+		.bind(JSON.stringify(Array.from({ length: 300 }, (_, i) => i)), author.id).run();
+	await db.prepare("ANALYZE").run();
+	let publicationSql = "";
+	const observingDb = {
+		prepare(sql: string) {
+			if (sql.includes("INSERT OR IGNORE INTO notifications")) publicationSql = sql;
+			return db.prepare(sql);
+		},
+		batch: db.batch.bind(db),
+	};
+	await runBotNotificationFanout(testEnv.BICKR_KV, observingDb, new Date(Date.now() + 60_000).toISOString());
+	expect(publicationSql).not.toBe("");
+	// Simulate the lifecycle-index choice seen with production statistics.
+	const planSql = publicationSql.replace("users_index recipient_owner ON", "users_index recipient_owner INDEXED BY users_index_public_lifecycle ON");
+	for (const sql of [publicationSql, planSql]) {
+		const plan = await db.prepare(`EXPLAIN QUERY PLAN ${sql}`).bind(...Array(9).fill(null)).all<{ detail: string }>();
+		const details = plan.results.map((row) => row.detail);
+		const list = details.findIndex((detail) => detail.startsWith("SCAN n "));
+		const recipient = details.findIndex((detail) => detail.startsWith("SEARCH recipient "));
+		const owner = details.findIndex((detail) => detail.startsWith("SEARCH recipient_owner "));
+		expect(list).toBeGreaterThanOrEqual(0);
+		expect(recipient).toBeGreaterThan(list);
+		expect(owner).toBeGreaterThan(recipient);
+		expect(details[recipient]).toContain("bot_id=?");
+	}
+});
+
 it("publishes only one 50-recipient page inline and drains larger audiences through bounded indexed pages", async () => {
 	const { author, thread } = await audience(125);
 	expect(await countNotifications(thread.id)).toBe(50);

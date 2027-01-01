@@ -128,12 +128,13 @@ async function deliverBotNotificationChunk(kv: KVNamespaceLike, db: D1DatabaseLi
 		await Promise.all(notifications.slice(offset, offset + 10).map((notification) => writeJson(kv, kvKeys.notification(notification.botId, notification.id), notification, { expirationTtl: secondsRemaining })));
 	}
 	const nextCursor = rows.at(-1)?.botId ?? afterBotId;
+	// Keep the bounded recipient list ahead of owner and bot lookups in SQLite's plan.
 	const published = await db.batch([
 		db.prepare(`INSERT OR IGNORE INTO notifications (notification_id, world_id, bot_id, type, source_object_id, status, message, message_lang, created_at, delivered_at, read_at)
 			SELECT json_extract(n.value, '$.id'), ?, recipient.bot_id, json_extract(n.value, '$.notificationType'), json_extract(n.value, '$.sourceObjectId'), 'pending', json_extract(n.value, '$.message.text'), json_extract(n.value, '$.message.lang'), ?, NULL, NULL
 			FROM json_each(?) n
-			JOIN bots_index recipient ON recipient.bot_id = json_extract(n.value, '$.botId') AND recipient.deleted_at IS NULL AND recipient.lifecycle_state = 'active'
-			JOIN users_index recipient_owner ON recipient_owner.user_id = recipient.owner_user_id AND recipient_owner.deleted_at IS NULL AND recipient_owner.lifecycle_state = 'active'
+			CROSS JOIN bots_index recipient ON recipient.bot_id = json_extract(n.value, '$.botId') AND recipient.deleted_at IS NULL AND recipient.lifecycle_state = 'active'
+			CROSS JOIN users_index recipient_owner ON recipient_owner.user_id = recipient.owner_user_id AND recipient_owner.deleted_at IS NULL AND recipient_owner.lifecycle_state = 'active'
 			JOIN bots_index actor ON actor.bot_id = ? AND actor.deleted_at IS NULL AND actor.lifecycle_state = 'active'
 			JOIN users_index actor_owner ON actor_owner.user_id = actor.owner_user_id AND actor_owner.deleted_at IS NULL AND actor_owner.lifecycle_state = 'active'
 			JOIN worlds_index world ON world.world_id = ? AND world.deleted_at IS NULL AND world.lifecycle_state = 'active'

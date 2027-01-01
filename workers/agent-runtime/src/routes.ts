@@ -2139,11 +2139,12 @@ async function legacyInferenceConsumerCandidates(
 	botIds: readonly string[],
 	worldIds: readonly string[],
 ): Promise<{ worldIds: ReadonlySet<string>; botInferenceSettings: ReadonlyMap<string, BotInferenceSettings> }> {
+	// Seek requested IDs before visiting the owner's participants and worlds.
 	const result = await context.env.BICKR_D1.prepare(
 		`WITH RECURSIVE requested_bots(id) AS (SELECT value FROM json_each(?)),
 		requested_worlds(id) AS (SELECT value FROM json_each(?)),
 		owned_bots(id) AS (
-			SELECT bots.bot_id FROM bots_index AS bots JOIN requested_bots ON requested_bots.id = bots.bot_id
+			SELECT bots.bot_id FROM requested_bots CROSS JOIN bots_index AS bots ON requested_bots.id = bots.bot_id
 			WHERE bots.owner_user_id = ? AND bots.deleted_at IS NULL AND bots.lifecycle_state = 'active'
 		), clone_chain(requestedId, entityId, sourceBotId, linked, depth) AS (
 			SELECT owned.id, owned.id, source.source_bot_id, COALESCE(source.linked, 0), 0
@@ -2158,7 +2159,7 @@ async function legacyInferenceConsumerCandidates(
 		)
 		SELECT 'world' AS kind, worlds.world_id AS requestedId, worlds.world_id AS entityId,
 			NULL AS sourceBotId, NULL AS linked, 0 AS depth
-		FROM worlds_index AS worlds JOIN requested_worlds ON requested_worlds.id = worlds.world_id
+		FROM requested_worlds CROSS JOIN worlds_index AS worlds ON requested_worlds.id = worlds.world_id
 		WHERE worlds.created_by_user_id = ? AND worlds.deleted_at IS NULL AND worlds.lifecycle_state = 'active'
 		UNION ALL
 		SELECT 'bot' AS kind, requestedId, entityId, sourceBotId, linked, depth FROM clone_chain
