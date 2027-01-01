@@ -2592,7 +2592,7 @@ export class BotRuntime {
 			await this.requireOwnerOrInternal(request, botId);
 			return ok({ ids: this.notes.allIds() });
 		}
-		if (request.method === 'GET' && url.pathname.endsWith('/status')) {
+		if (request.method === 'GET' && /^\/bots\/[^/]+\/status$/.test(url.pathname)) {
 			await this.requireOwnerOrInternal(request, botId);
 			return ok({ status: { ...await this.readStatus(botId), manualCompaction: this.latestManualCompaction(), legacyToolRows: this.legacyToolRowCount(), agentLogMigrations: this.agentLogStore().migrationStatus() } });
 		}
@@ -2794,7 +2794,7 @@ export class BotRuntime {
 			const result = this.deleteNote(botTextFor(bot), id);
 			return ok({ outcome: result.kind, id, ...(result.kind === 'reset' ? { note: result.note } : {}) });
 		}
-		if (request.method === 'GET' && url.pathname.endsWith('/localization/status')) {
+		if (request.method === 'GET' && /^\/bots\/[^/]+\/localization\/status$/.test(url.pathname)) {
 			this.requireInternalMaintenance(request);
 			const localization: RuntimeLocalizationStatus = {
 				kind: this.runtimeStorageClearedAt ? 'cleared' : this.latestEventSeq() === 0 ? 'empty' : 'migrated',

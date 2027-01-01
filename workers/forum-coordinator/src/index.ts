@@ -1787,7 +1787,7 @@ async function requestForumSoftDeletion(
 					return null;
 				}
 				const forum = projectForumDocument((data as { forum?: unknown }).forum);
-				if (!forum || forum.id !== input.forumId || forum.worldId !== input.worldId) {
+				if (!forum?.deletedAt || forum.id !== input.forumId || forum.worldId !== input.worldId) {
 					return null;
 				}
 				return forum;
