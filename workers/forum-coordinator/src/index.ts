@@ -6,7 +6,7 @@ import { runHumanNotificationFanout, scheduleHumanNotificationFanout } from "@bi
 import { finishForumCreation, readForumCreationIntent } from "@bickr/shared/forum-creation";
 import { maintainSearchFtsIndexes } from "@bickr/shared/fts-maintenance";
 import { runBotNotificationFanout } from "@bickr/shared/bot-notification-fanout";
-import { commitThreadMutation, nextThreadMutationAlarm, pruneThreadMutationReceipts, readCanonicalThread, replayThreadMutation, replayThreadMutationReceipt, restoreResponse, saveResponse, stageThreadMutation, threadMutationIdentity, type ThreadMutationPlan, type CompactThreadMutationReply, type ThreadMutationReply } from "./thread-mutations";
+import { commitThreadMutation, nextThreadMutationAlarm, pruneThreadMutationReceipts, readCanonicalThread, replayThreadMutation, replayThreadMutationReceipt, restoreResponse, saveResponse, stageThreadMutation, ThreadKvWriter, threadMutationIdentity, type ThreadMutationPlan, type CompactThreadMutationReply, type ThreadMutationReply } from "./thread-mutations";
 import { projectGovernanceDeletionIntent, readGovernanceDeletionIntent, type GovernanceDeletionIntent } from "@bickr/shared/governance-deletion-intents";
 import { parseInferenceAttribution } from "@bickr/shared/inference-attribution";
 import { isMadeId } from "@bickr/shared/ids";
@@ -166,6 +166,7 @@ type ForumCoordinatorEnv = Pick<Env, "AI" | "BICKR_D1" | "BICKR_KV" | "BICKR_SEA
 	Partial<Pick<Env, "FORUM_COORDINATOR" | "WORLD_COORDINATOR" | "AGENT_RUNTIME_SERVICE" | "INTERNAL_SERVICE_SECRET">> & { contentIdDb?: Env["BICKR_D1"] };
 
 type CoordinatorContext = {
+	threadKvWriter?: ThreadKvWriter;
 	receiptReply?: CompactThreadMutationReply;
 	stagingMutation?: boolean;
 	cache?: ThreadFreshCacheRef;
@@ -239,6 +240,7 @@ export class ForumCoordinator {
 	private readonly state: DurableObjectState;
 	private readonly env: Env;
 	private readonly queue = new ExclusiveOperationQueue();
+	private readonly threadKvWriter = new ThreadKvWriter();
 	private readonly threadFreshCache: ThreadFreshCacheRef = { entry: null };
 
 	constructor(state: DurableObjectState, env: Env) {
@@ -252,6 +254,7 @@ export class ForumCoordinator {
 		}
 		return handleForumCoordinatorRequest(request, this.env, {
 			cache: this.threadFreshCache,
+			threadKvWriter: this.threadKvWriter,
 			objectId: this.state.id.toString(),
 			queue: this.queue,
 			storage: this.state.storage,
@@ -262,6 +265,7 @@ export class ForumCoordinator {
 	async alarm(alarmInfo?: AlarmInvocationInfo): Promise<void> {
 		await runCoordinatorAlarm(this.env, {
 			cache: this.threadFreshCache,
+			threadKvWriter: this.threadKvWriter,
 			objectId: this.state.id.toString(),
 			queue: this.queue,
 			storage: this.state.storage,
@@ -2452,7 +2456,7 @@ async function replayCoordinatorThreadMutation(env: ForumCoordinatorEnv, coordin
 	}, eventIds => {
 		if (!coordinator.waitUntil) return;
 		for (const eventId of eventIds) scheduleHumanNotificationFanout({ waitUntil: coordinator.waitUntil }, env.BICKR_D1, eventId);
-	});
+	}, coordinator.threadKvWriter);
 }
 
 async function recoverThreadMutations(env: Env, now: string): Promise<number> {

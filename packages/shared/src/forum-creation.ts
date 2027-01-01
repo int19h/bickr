@@ -3,7 +3,7 @@ import { entityIndexVersions } from "./index-versions";
 import type { ForumDocument } from "./model";
 import { forumIndexProjectionStatement, RepositoryError } from "./repository";
 import { forumSearchIndexStatements } from "./search";
-import { kvKeys, objectIndexProjectionStatement, readJson, writeJson, type D1DatabaseLike, type KVNamespaceLike } from "./storage";
+import { deleteKey, kvKeys, objectIndexProjectionStatement, readJson, writeJson, type D1DatabaseLike, type KVNamespaceLike } from "./storage";
 
 export type ForumCreationIntent = {
 	forumId: string;
@@ -100,7 +100,7 @@ async function activeParentWorldHandle(db: D1DatabaseLike, intent: ForumCreation
 async function cancelForumCreation(kv: KVNamespaceLike, db: D1DatabaseLike, intent: ForumCreationIntent) {
 	const current = await readForumCreationIntent(db, intent.forumId);
 	if (current?.state !== "pending") return;
-	await kv.delete(kvKeys.forum(intent.forumId));
+	await deleteKey(kv, kvKeys.forum(intent.forumId));
 	await db.prepare(`UPDATE forum_creation_intents SET state = 'cancelled', document_json = NULL, expires_at = ? WHERE forum_id = ? AND state = 'pending'`)
 		.bind(new Date(Date.now() + receiptLifetimeMs).toISOString(), intent.forumId).run();
 }

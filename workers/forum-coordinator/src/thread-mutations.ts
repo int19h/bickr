@@ -2,10 +2,37 @@ import { RepositoryError } from "@bickr/shared/repository";
 import { botServiceIssue } from "@bickr/shared/bot-service-issues";
 import { isD1UniqueConstraintError } from "@bickr/shared/d1-errors";
 import type { ThreadDocument } from "@bickr/shared/model";
-import { kvKeys, type D1DatabaseLike, type D1PreparedStatementLike, type D1Result, type KVNamespaceLike } from "@bickr/shared/storage";
+import { kvKeys, retryKvMutation, type D1DatabaseLike, type D1PreparedStatementLike, type D1Result, type KVNamespaceLike } from "@bickr/shared/storage";
 
 type SqlWrite = { sql: string; bindings: unknown[] };
 type KvWrite = { kind: "put"; key: string; value: string; options?: { expirationTtl?: number } } | { kind: "delete"; key: string };
+
+export class ThreadKvWriter {
+	private lastAttempt?: { key: string; at: number };
+
+	constructor(private readonly clock = {
+		now: () => Date.now(),
+		sleep: (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)),
+	}) {}
+
+	// The object's queue owns this writer across both foreground and recovery
+	// turns. Each thread object publishes one thread key. Remember dispatches
+	// even when KV refuses them so a later turn cannot prolong rate limiting.
+	async apply(kv: KVNamespaceLike, write: KvWrite): Promise<void> {
+		await retryKvMutation(`KV ${write.kind} ${write.key}`, async () => {
+			if (write.key.startsWith(kvKeys.thread(""))) {
+				if (this.lastAttempt?.key === write.key) {
+					const delay = this.lastAttempt.at + 1_000 - this.clock.now();
+					if (delay > 0) await this.clock.sleep(delay);
+				}
+				this.lastAttempt = { key: write.key, at: this.clock.now() };
+			}
+			if (write.kind === "put") await kv.put(write.key, write.value, write.options);
+			else await kv.delete(write.key);
+		});
+	}
+}
+
 type SavedResponse = { status: number; headers: [string, string][]; body: string };
 export type CompactThreadMutationReply =
 	| { kind: "thread"; threadId: string; commentId?: string; coordinator: string; status: number; allowDeleted: boolean }
@@ -115,6 +142,7 @@ export async function replayThreadMutation(
 	coordinatorId: string,
 	handoff: (threadId: string, plan: ThreadMutationPlan) => Promise<void>,
 	onHumanNotificationCommitted: (eventIds: string[]) => void = () => {},
+	kvWriter = new ThreadKvWriter(),
 ): Promise<void> {
 	const plan = await readPendingThreadMutation(storage);
 	let humanNotificationEventIds: string[] = [];
@@ -124,8 +152,7 @@ export async function replayThreadMutation(
 			await handoff(plan.handoffThreadId, { ...plan, handoffThreadId: undefined, humanNotificationEventIds: undefined });
 		} else {
 			for (const write of plan.kv) {
-				if (write.kind === "put") await kv.put(write.key, write.value, write.options);
-				else await kv.delete(write.key);
+				await kvWriter.apply(kv, write);
 			}
 			// D1 batch is atomic. A duplicate first receipt aborts the complete
 			// batch before any statement can repeat. Other failures stay retryable.

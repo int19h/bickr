@@ -9,8 +9,7 @@ import { makeId, makeShortContentId } from "@bickr/shared/ids";
 import { kvKeys } from "@bickr/shared/storage";
 import { readThread } from "@bickr/shared/social";
 import type { BotDocument, ForumDocument, ThreadDocument } from "@bickr/shared/model";
-import { serviceBindingTimeoutMs } from "../workers/agent-runtime/src/constants";
-import { readCanonicalThread, readPendingThreadMutation } from "../workers/forum-coordinator/src/thread-mutations";
+import { readCanonicalThread, readPendingThreadMutation, ThreadKvWriter } from "../workers/forum-coordinator/src/thread-mutations";
 import { contextFor, createThreadForTest, deferred, requiredLt, spotlightSend, sseStream, testEnv } from "./helpers/index-harness";
 import { interceptD1, visitFixture } from "./helpers/visit-recorder";
 
@@ -35,7 +34,11 @@ const auth = "test-internal-service-secret";
 const botStub = (id: string) => bindings.BOT_RUNTIME.get(bindings.BOT_RUNTIME.idFromName(id));
 const forumStub = (id: string) => bindings.BURST_FORUM_COORDINATOR.get(bindings.BURST_FORUM_COORDINATOR.idFromName(id));
 type RuntimeWithBindings = { env: { FORUM_COORDINATOR_SERVICE: Fetcher }; fetch(request: Request): Promise<Response> };
-type ForumWithBindings = { env: { BICKR_D1: D1Database; BICKR_KV: KVNamespace }; queue: ExclusiveOperationQueue };
+type ForumWithBindings = {
+	env: { BICKR_D1: D1Database; BICKR_KV: KVNamespace };
+	queue: ExclusiveOperationQueue;
+	threadKvWriter: ThreadKvWriter;
+};
 type Fixture = Awaited<ReturnType<typeof visitFixture>>;
 
 afterEach(() => {
@@ -236,48 +239,56 @@ async function noticeIds(spotlightId: string, sender: string): Promise<string[]>
 	return rows.results.map(row => row.source_id);
 }
 
-it("settles 100 simultaneous replies to a large thread", async () => {
+it.each([
+	{ comments: 6, expected: 40, stagingMs: 25, kvMs: 50, projectionMs: 5 },
+	{ comments: 140, expected: 100, stagingMs: 271, kvMs: 498, projectionMs: 110 },
+])("settles $expected simultaneous replies with $comments existing comments", async ({ comments, expected, stagingMs, kvMs, projectionMs }) => {
 	const f = await visitFixture("burst", 0);
-	const comments = 140;
-	const expected = 100;
 	const botIds = await cloneAuthors(f, expected);
-	const thread = await seedThread(f, comments, true);
+	const thread = await seedThread(f, comments, expected === 100);
 	let writes = 0;
 	let d1Calls = 0;
-	let threadPuts = 0;
+	const putAttempts: number[] = [];
+	const modeledReplies: number[] = [];
+	let kvRefusals = 0;
 	let logicalTime = 0;
-	let putAt = -1000;
-	const step = 110;
 	const stub = forumStub(thread.id);
 	const holds: number[] = [];
 	const prepareForum = () => runInDurableObject(stub, instance => {
 		const forum = instance as unknown as ForumWithBindings;
+		forum.threadKvWriter = new ThreadKvWriter({
+			now: () => logicalTime,
+			sleep: async ms => { logicalTime += ms; },
+		});
 		const run = forum.queue.run.bind(forum.queue);
 		forum.queue.run = <T>(operation: () => Promise<T>) => run(async () => {
 			const started = Date.now();
-			const before = threadPuts;
+			const before = writes;
+			logicalTime += stagingMs;
 			const result = await operation();
-			if (threadPuts > before) holds.push(Date.now() - started);
+			if (writes > before) {
+				logicalTime += projectionMs;
+				modeledReplies.push(logicalTime);
+				holds.push(Date.now() - started);
+			}
 			return result;
 		});
 		forum.env = { ...forum.env,
-			BICKR_D1: interceptD1(db, async sql => {
+			BICKR_D1: interceptD1(db, sql => {
 				d1Calls += 1;
-				logicalTime += step;
 				if (sql.some(statement => statement.includes("INSERT INTO thread_projection_receipts"))) writes += 1;
-				await scheduler.wait(1);
 			}),
 			BICKR_KV: {
-				get: async (...args: Parameters<KVNamespace["get"]>) => {
-					logicalTime += step;
-					await scheduler.wait(1);
-					return kv.get(...args);
-				},
+				get: kv.get.bind(kv),
 				put: async (key: string, value: string, options?: KVNamespacePutOptions) => {
 					if (key === kvKeys.thread(thread.id)) {
-						logicalTime = putAt = Math.max(putAt + 1000, logicalTime + step);
-						threadPuts += 1;
-						await scheduler.wait(1);
+						const previous = putAttempts.at(-1);
+						putAttempts.push(logicalTime);
+						if (previous !== undefined && logicalTime - previous < 1_000) {
+							kvRefusals += 1;
+							throw new Error("KV PUT failed: 429 Too Many Requests");
+						}
+						logicalTime += kvMs;
 					}
 					return kv.put(key, value, options);
 				},
@@ -303,7 +314,7 @@ it("settles 100 simultaneous replies to a large thread", async () => {
 	});
 	const final = await readThread(kv, thread.id);
 	const replies = final.comments.slice(comments);
-	if (replies.length !== expected || visit.sent.size !== 100) {
+	if (replies.length !== expected || visit.sent.size !== expected) {
 		const byState = new Map<string, number>();
 		for (const events of visit.results) {
 			const key = JSON.stringify(events.map(({ type, name, outcome, result, reason, message }) =>
@@ -316,10 +327,14 @@ it("settles 100 simultaneous replies to a large thread", async () => {
 	expect(replies.every(comment => comment.parentCommentId === thread.rootCommentId)).toBe(true);
 	expect(final.revision).toBe(thread.revision + expected);
 	expect(writes).toBe(expected);
-	expect(threadPuts).toBe(expected);
-	expect(visit.sent.size).toBe(100);
+	expect(putAttempts).toHaveLength(expected);
+	expect(kvRefusals).toBe(0);
+	expect(putAttempts.slice(1).every((at, index) => at - putAttempts[index]! >= 1_000)).toBe(true);
+	expect(modeledReplies).toHaveLength(expected);
+	expect(modeledReplies.at(-1)).toBeLessThan(240_000);
+	expect(visit.sent.size).toBe(expected);
 	expect([...visit.sent.values()].every(n => n === 1)).toBe(true);
-	expect(visit.batchSizes).toEqual([...Array<number>(12).fill(8), 4]);
+	expect(visit.batchSizes).toEqual(expected === 100 ? [...Array<number>(12).fill(8), 4] : Array<number>(5).fill(8));
 	const replyResults = visit.results.flatMap(rows => rows.filter(row => row.name === "reply_to_comment"));
 	expect(replyResults.filter(row => row.outcome === "unknown")).toHaveLength(0);
 	const ids = replies.map(reply => reply.id).sort();
@@ -327,14 +342,7 @@ it("settles 100 simultaneous replies to a large thread", async () => {
 	expect(responses.map(({ status }) => status)).toEqual(Array<number>(expected).fill(201));
 	expect(visit.modelTurns.size).toBe(expected);
 	expect([...visit.modelTurns.values()].every(turns => turns === 1)).toBe(true);
-	// Model simultaneous arrivals at both turn lengths. The fake-timer
-	// dispatch test exercises cancellation at the old deadline.
-	const models = [1500, 2104].map(turn => {
-		const waits = replies.map((_, index) => (index + 1) * turn);
-		return { turn, waits, oldTimeoutMisses: waits.filter(wait => wait >= serviceBindingTimeoutMs).length };
-	});
-	expect(models.map(model => model.oldTimeoutMisses)).toEqual([61, 72]);
-	for (const model of models) expect(model.waits.at(-1)).toBeLessThan(240_000);
+
 	const indexed = await db.prepare("SELECT comment_id FROM comments_index WHERE thread_id = ? ORDER BY comment_id").bind(thread.id).all<{ comment_id: string }>();
 	expect(indexed.results.map(row => row.comment_id)).toEqual(final.comments.map(comment => comment.id).sort());
 	await runInDurableObject(stub, async (_instance, state) => {
@@ -349,12 +357,11 @@ it("settles 100 simultaneous replies to a large thread", async () => {
 		const sorted = items.toSorted((left, right) => left - right);
 		return { p50: sorted[Math.ceil(sorted.length * 0.5) - 1], p90: sorted[Math.ceil(sorted.length * 0.9) - 1], max: sorted.at(-1) };
 	};
-	console.log("Spotlight burst", { comments, visits: expected, published: replies.length, d1Calls, threadPuts,
+	console.log("Spotlight burst", { comments, visits: expected, published: replies.length, d1Calls, threadPuts: putAttempts.length, kvRefusals,
 		localMs: visit.elapsed, firstAnswerMs: responses[0]!.received - visit.started, lastAnswerMs: lastAnswerMs - visit.started,
 		localWaitMs: quantiles(responses.map(response => response.elapsed)), localHoldMs: quantiles(holds),
 		threadReadMs: await threadRead, allNoticesVerifiedMs: Date.now() - lastAnswerMs,
-		models: models.map(({ turn, waits, oldTimeoutMisses }) => ({ turn, waitMs: quantiles(waits), oldTimeoutMisses })),
-		modeledKvAndD1Ms: logicalTime });
+		pacedReplyMs: quantiles(modeledReplies) });
 }, 120_000);
 
 it("admits only one reply when a thread has one slot left", async () => {
