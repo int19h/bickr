@@ -7,6 +7,7 @@ import {
 	providerResponseBodyMaxBytes,
 	providerFailureRawResponseMaxCharacters,
 	providerStreamIdleTimeoutMs,
+	providerStreamOutputTimeoutMs,
 } from '../constants';
 import {
 	ProviderEmptyResponseError,
@@ -247,7 +248,11 @@ function sseEventData(raw: string): string {
 		.join('\n');
 }
 
-export type SseReadOptions = { maxBytes?: number; maxEventBytes?: number };
+export type SseReadOptions = {
+	maxBytes?: number;
+	maxEventBytes?: number;
+	outputDeadline?: { at: () => number; error: Error };
+};
 
 export async function* readSse(
 	stream: ReadableStream<Uint8Array>,
@@ -266,7 +271,13 @@ export async function* readSse(
 			if (signal?.aborted) {
 				throw new TickStoppedError();
 			}
-			const { done, value } = await readStreamChunk(reader, idleTimeoutMs, () => new ProviderStreamIdleTimeoutError(idleTimeoutMs), signal);
+			// Each read gets a fresh transport budget. Only published output moves the visit deadline.
+			const deadline = options.outputDeadline;
+			const remaining = deadline ? deadline.at() - Date.now() : Infinity;
+			if (deadline && remaining <= 0) throw deadline.error;
+			const { done, value } = deadline && remaining <= idleTimeoutMs
+				? await readStreamChunk(reader, remaining, () => deadline.error, signal)
+				: await readStreamChunk(reader, idleTimeoutMs, () => new ProviderStreamIdleTimeoutError(idleTimeoutMs), signal);
 			if (signal?.aborted) {
 				throw new TickStoppedError();
 			}
@@ -448,6 +459,7 @@ export async function consumeProviderResponse(
 	signal: AbortSignal,
 	runtime: ProviderSseRuntime,
 	generationResponseId?: string,
+	dispatchedAt = Date.now(),
 ): Promise<ProviderResponse> {
 	let content = '';
 	let hasContentText = false;
@@ -462,8 +474,15 @@ export async function consumeProviderResponse(
 	let nativeFinishReason = '';
 	let rawResponse = '';
 	let skippedRawResponse = '';
+	let lastOutputAt = dispatchedAt;
+	const outputTimeout = new ProviderStreamIdleTimeoutError(providerStreamOutputTimeoutMs);
+	const outputDeadline = { at: () => lastOutputAt + providerStreamOutputTimeoutMs, error: outputTimeout };
+	const publish = (delta: AgentLogStreamDelta) => {
+		lastOutputAt = Date.now();
+		runtime.broadcastProviderDelta(runId, streamSeq, delta);
+	};
 	try {
-		for await (const event of readSse(stream, signal)) {
+		for await (const event of readSse(stream, signal, providerStreamIdleTimeoutMs, { outputDeadline })) {
 			runtime.throwIfStopped(runId, signal);
 			const rawPreviewCaptured = (!hasContentText && !reasoningStream.hasReadableText && reasoningStream.empty && toolCalls.size === 0);
 			if (rawPreviewCaptured) {
@@ -502,14 +521,14 @@ export async function consumeProviderResponse(
 			if (typeof delta.content === 'string' && delta.content) {
 				content += delta.content;
 				hasContentText ||= delta.content.trim().length > 0;
-				runtime.broadcastProviderDelta(runId, streamSeq, { kind: 'content', text: delta.content });
+				publish({ kind: 'content', text: delta.content });
 			}
 			// Structured details are authoritative within a chunk. Select once for the stream and the final reply.
 			if (Array.isArray(delta.reasoning_details) && delta.reasoning_details.length > 0) {
 				reasoningStream.append(delta.reasoning_details);
 				for (const detail of delta.reasoning_details) {
 					const part = reasoningDetailForStream(detail);
-					runtime.broadcastProviderDelta(runId, streamSeq, part.kind === 'readable'
+					publish(part.kind === 'readable'
 						? { kind: 'reasoning', source: 'detail', part, text: part.text }
 						: { kind: 'reasoning', source: 'detail', part });
 				}
@@ -517,7 +536,7 @@ export async function consumeProviderResponse(
 				const plainReasoning = delta.reasoning ?? delta.reasoning_content;
 				if (typeof plainReasoning === 'string' && plainReasoning) {
 					reasoningStream.appendPlain(plainReasoning);
-					runtime.broadcastProviderDelta(runId, streamSeq, { kind: 'reasoning', source: 'plain', text: plainReasoning });
+					publish({ kind: 'reasoning', source: 'plain', text: plainReasoning });
 				}
 			}
 			for (const part of delta.tool_calls ?? []) {
@@ -538,7 +557,7 @@ export async function consumeProviderResponse(
 					current.function.arguments += part.function.arguments;
 				}
 				toolCalls.set(part.index, current);
-				runtime.broadcastProviderDelta(runId, streamSeq, { kind: 'tool_call', part: {
+				publish({ kind: 'tool_call', part: {
 					index: part.index,
 					...(part.id === undefined ? {} : { id: part.id }),
 					...(part.type === undefined ? {} : { type: part.type }),
@@ -551,10 +570,9 @@ export async function consumeProviderResponse(
 		}
 		if (!completed) throw new ProviderStreamIncompleteError();
 	} catch (error) {
-		if (error instanceof ProviderStreamIdleTimeoutError) {
-			throw error;
-		}
-		if (error instanceof TickStoppedError || runtime.isAbortError(error) || error instanceof ProviderStreamIncompleteError) {
+		// The provider may still bill for generation at the output deadline. Use the
+		// interrupted-response path to keep the reply and usage without replaying it.
+		if (error === outputTimeout || error instanceof TickStoppedError || runtime.isAbortError(error) || error instanceof ProviderStreamIncompleteError) {
 			throw new ProviderResponseInterruptedError(
 				{
 					content,

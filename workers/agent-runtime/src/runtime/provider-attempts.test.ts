@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { JsonObject } from '@bickr/shared/model';
+import type { AgentLogEntry, JsonObject } from '@bickr/shared/model';
+import type { AdmittedTick, RuntimeBotDocument } from '../types';
 import { BotRuntime, runtimeSchema } from './bot-runtime';
 import { AgentLogStore, agentLogFailure } from './agent-log-store';
 import { ownerFacingRuntimeErrorMessage, botFacingRuntimeErrorMessage } from '@bickr/shared/runtime-errors';
@@ -7,7 +8,7 @@ import { RunLiveness, runInactivityMs, untilRunStopped } from './run-liveness';
 import { createRuntimeTestStorage } from './sqlite-test-helper';
 import { testResultContext } from './result-render-context.test-support';
 import { botText } from '../localization';
-import { providerRequestTimeoutMs } from '../constants';
+import { providerRequestTimeoutMs, providerStreamIdleTimeoutMs, providerStreamOutputTimeoutMs } from '../constants';
 import { providerCompactionSummaryProperty, toolDefinitionsForProviderRound } from '../prompt-and-tools';
 import { ProviderRoutingRetry } from '../provider/retry';
 import { runtimeErrorCause } from '../errors';
@@ -45,6 +46,32 @@ function rateLimit(generationTime: number, provider = 'Baidu', stream = false): 
 
 function loopSuccess(): Response {
 	return streamReply({ choices: [{ delta: { content: 'Recovered.' } }] });
+}
+
+function heartbeatStream(schedule: Array<[number, object | '[DONE]']> = [], onCancel?: () => void): Response {
+	const encoder = new TextEncoder();
+	let heartbeats: ReturnType<typeof setInterval>;
+	const sends: Array<ReturnType<typeof setTimeout>> = [];
+	return new Response(new ReadableStream<Uint8Array>({
+		start(stream) {
+			heartbeats = setInterval(() => stream.enqueue(encoder.encode(': heartbeat\n\n')), 15_000);
+			for (const [at, payload] of schedule) {
+				sends.push(setTimeout(() => {
+					const data = payload === '[DONE]' ? payload : JSON.stringify(payload);
+					stream.enqueue(encoder.encode(`data: ${data}\n\n`));
+					if (payload === '[DONE]') {
+						clearInterval(heartbeats);
+						stream.close();
+					}
+				}, at));
+			}
+		},
+		cancel() {
+			clearInterval(heartbeats);
+			for (const send of sends) clearTimeout(send);
+			onCancel?.();
+		},
+	}));
 }
 
 function compactReply(valid: boolean): object {
@@ -113,6 +140,48 @@ async function harness(send: (attempt: number) => Response | Promise<Response>) 
 			'SELECT payload_json FROM events WHERE type = ? ORDER BY seq', type,
 		).toArray().map(row => JSON.parse(row.payload_json)),
 		close() { clearTimeout(timer); sqlite.database.close(); },
+	};
+}
+
+function admittedProviderVisit(h: Awaited<ReturnType<typeof harness>>, providerSettings: AdmittedTick['providerSettings'] = { ...settings, usesCustomBaseUrl: true }) {
+	const bot: RuntimeBotDocument = {
+		text, instructionLocale: 'en', id: 'bot', type: 'bot', schemaVersion: 1, revision: 1,
+		createdAt: '2026-01-01', updatedAt: '2026-01-01', homeWorldId: 'world', homeWorldHandle: 'world',
+		ownerUserId: 'owner', handle: 'participant', language: null, includeLanguageInSystemPrompt: false,
+		displayName: { lang: null, text: 'Participant' }, shortBio: { lang: null, text: '' }, prompt: { lang: null, text: '' },
+		inferenceSettings: {}, toolSettings: {}, tickSettings: { enabled: true, intervalSeconds: 60, allowEarlyLogOff: true, compactionThreshold: 0.75 },
+	};
+	const { runtime } = h;
+	const executeTool = vi.fn(() => { throw new Error('Unexpected tool dispatch'); });
+	runtime.env.BICKR_SIMULATION_MODE = 'provider';
+	Object.assign(runtime, {
+		runtimeStorageClearedAt: null,
+		recordInferenceAttribution: () => undefined,
+		ensureProviderPromptWithinBudget: async () => ({
+			renderContext: testResultContext, allowedPromptTokens: 13_500, promptTokens: 100, requestMessages: messages,
+			providerTools: toolDefinitionsForProviderRound(text),
+		}),
+		buildMessages: async () => ({ deliveredNotificationIds: new Set() }),
+		exportRecentProviderUsage: async () => {},
+		// Keep the queued notice for inspection without sending it to a service.
+		deliverPendingOwnerNotices: async () => {},
+		pruneRuntimeStorageAfterTick: () => ({ events: 0, providerUsage: 0, loopMessages: { deletedMessages: 0, deletedLogs: 0, stampedSummaries: 0 }, injections: { deletedInjections: 0, droppedQueueEntries: 0 } }),
+		executeTool,
+	});
+	const admitted: AdmittedTick = {
+		bot, runId: 'run', abortController: h.controller, mode: 'normal', setupMode: 'continuation',
+		providerSettings,
+	};
+	return {
+		pending: runtime.runAdmittedTick('bot', 'manual', {}, admitted),
+		executeTool,
+		request() {
+			const row = runtime.state.storage.sql.exec("SELECT id FROM inference_requests WHERE purpose = 'loop'").one();
+			return new AgentLogStore(runtime.state.storage).request(row.id);
+		},
+		entries: (): AgentLogEntry[] => runtime.loopMessagesPage(testResultContext, { page: 1 }).entries,
+		notices: () => runtime.state.storage.sql.exec('SELECT notice_json FROM pending_owner_notices').toArray()
+			.map((row: { notice_json: string }) => JSON.parse(row.notice_json)),
 	};
 }
 
@@ -500,23 +569,236 @@ describe('watchdog with live dispatch progress', () => {
 		} finally { h.close(); }
 	});
 
-	it('closes a silent dispatched stream five minutes after dispatch despite heartbeats', async () => {
-		const h = await harness(() => {
-			let timer: ReturnType<typeof setInterval>;
-			return new Response(new ReadableStream<Uint8Array>({
-				start(stream) { timer = setInterval(() => stream.enqueue(new TextEncoder().encode(': heartbeat\n\n')), 30_000); },
-				cancel() { clearInterval(timer); },
-			}));
-		});
-		h.runtime.renewProgressLease.mockImplementationOnce(() => new Promise(resolve => setTimeout(resolve, 20_000)));
+	it('reports the attempt count after a 429 then silent headers', async () => {
+		const h = await harness(attempt => attempt === 1 ? new Response('Busy', { status: 429 }) : new Promise<Response>(() => {}));
 		try {
 			const pending = h.loop(owner);
-			await vi.advanceTimersByTimeAsync(runInactivityMs + 20_000 - 1);
-			expect(h.liveness.read()).toMatchObject({ kind: 'active', lastProgressAt: 20_000 });
+			await vi.advanceTimersByTimeAsync(3_000 + providerRequestTimeoutMs);
+			expect(h.dispatches.map(d => d.at)).toEqual([0, 3_000]);
+			expect(await pending).toMatchObject({
+				kind: 'provider_loop_request', attempts: 2,
+				originalError: { kind: 'provider_request_timeout', timeoutMs: providerRequestTimeoutMs },
+			});
+			expect(h.events('tick_failed')).toEqual([]);
+			expect(h.alarmErrors).toEqual([]);
+		} finally { h.close(); }
+	});
+
+	it('retries after 60 seconds without bytes on a connected stream', async () => {
+		const cancel = vi.fn();
+		const h = await harness(attempt => attempt === 1 ? new Response(new ReadableStream({ cancel })) : loopSuccess());
+		try {
+			const pending = h.loop(owner);
+			await vi.advanceTimersByTimeAsync(providerStreamIdleTimeoutMs - 1);
+			expect(cancel).not.toHaveBeenCalled();
 			await vi.advanceTimersByTimeAsync(1);
-			expect(await pending).toMatchObject({ name: 'TickStoppedError' });
-			expect(h.dispatches).toEqual([{ at: 20_000, provider: owner }]);
-			expect(h.events('tick_failed')).toEqual([expect.objectContaining({ reason: 'run_inactivity' })]);
+			expect(cancel).toHaveBeenCalledOnce();
+			await vi.advanceTimersByTimeAsync(3_000);
+			expect(await pending).toMatchObject({ content: 'Recovered.' });
+			expect(h.dispatches.map(d => d.at)).toEqual([0, 63_000]);
+		} finally { h.close(); }
+	});
+
+	it.each([
+		{ named: false, firstTokenAt: 65_000, dispatchAt: 3_000 },
+		{ named: true, firstTokenAt: 122_000, dispatchAt: 0 },
+	])('accepts first output at $firstTokenAt ms after a 429 (named provider: $named)', async ({ named, firstTokenAt, dispatchAt }) => {
+		const h = await harness(attempt => attempt === 1
+			? named ? rateLimit(0) : new Response('Busy', { status: 429 })
+			: heartbeatStream([[firstTokenAt, { choices: [{ delta: { content: 'Recovered.' } }] }], [firstTokenAt, '[DONE]']]));
+		try {
+			const pending = h.loop(owner);
+			await vi.advanceTimersByTimeAsync(dispatchAt + firstTokenAt);
+			expect(await pending).toMatchObject({ content: 'Recovered.' });
+			expect(h.dispatches).toEqual([{ at: 0, provider: owner }, {
+				at: dispatchAt, provider: named ? { ...owner, ignore: ['Baidu'] } : owner,
+			}]);
+			expect(h.events('tick_failed')).toEqual([]);
+		} finally { h.close(); }
+	});
+
+	it('ends endless heartbeats at the output deadline measured from dispatch', async () => {
+		const cancel = vi.fn();
+		const h = await harness(async () => {
+			await new Promise(resolve => setTimeout(resolve, 50_000));
+			return heartbeatStream([], cancel);
+		});
+		try {
+			const pending = h.loop(owner);
+			await vi.advanceTimersByTimeAsync(providerStreamOutputTimeoutMs - 1);
+			expect(cancel).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1);
+			expect(cancel).toHaveBeenCalledOnce();
+			expect(await pending).toMatchObject({
+				name: 'ProviderResponseInterruptedError',
+				originalError: { kind: 'provider_loop_request', attempts: 1, originalError: { kind: 'provider_stream_idle_timeout', timeoutMs: 240_000 } },
+			});
+			expect(h.dispatches).toHaveLength(1);
+			expect(h.events('provider_retry')).toEqual([]);
+			expect(h.events('tick_failed')).toEqual([]);
+			expect(h.alarmErrors).toEqual([]);
+		} finally { h.close(); }
+	});
+
+	it.each([
+		{ output: 'reply', retry: true },
+		{ output: 'fragment', retry: true },
+		{ output: 'none', retry: false },
+	])('settles and reports an output deadline (output: $output, prior retry: $retry)', async ({ output, retry }) => {
+		const outputAt = 100_000;
+		const expiresAfter = (output === 'none' ? 0 : outputAt) + providerStreamOutputTimeoutMs;
+		const expiresAt = (retry ? 3_000 : 0) + expiresAfter;
+		const cancel = vi.fn();
+		const schedule: Parameters<typeof heartbeatStream>[0] = [
+			[expiresAfter - 10_000, { usage: { prompt_tokens: 20, completion_tokens: 4, total_tokens: 24 } }],
+		];
+		if (output !== 'none') {
+			schedule.push([outputAt, { choices: [{ delta: {
+				...(output === 'reply' ? { content: 'Partial reply.', reasoning: 'Started thinking.' } : {}),
+				tool_calls: [{ index: 0, type: 'function', id: 'one', function: { name: 'vote', arguments: output === 'reply' ? '{"votes":[]}' : '{"votes":[' } }],
+			} }] }]);
+		}
+		const h = await harness(attempt => retry && attempt === 1 ? new Response('Busy', { status: 429 }) : heartbeatStream(schedule, cancel));
+		try {
+			const visit = admittedProviderVisit(h);
+			await vi.advanceTimersByTimeAsync(expiresAt - 1);
+			expect(cancel).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1);
+			expect(cancel).toHaveBeenCalledOnce();
+			const attempts = retry ? 2 : 1;
+			const cause = { kind: 'provider_loop_request', attempts, cause: { kind: 'provider_stream_idle_timeout', timeoutMs: 240_000 } } as const;
+			const message = `Inference failed after ${attempts} provider ${retry ? 'attempts' : 'attempt'}: Inference stream stopped responding after 240 seconds.`;
+			expect(await visit.pending).toMatchObject({ status: 'failed', error: message });
+			expect(h.dispatches.map(dispatch => dispatch.at)).toEqual(retry ? [0, 3_000] : [0]);
+			expect(h.events('tick_failed')).toEqual([expect.objectContaining({ cause })]);
+			expect(visit.notices()).toEqual([expect.objectContaining({ kind: 'runtime_failure', message: cause })]);
+			expect(ownerFacingRuntimeErrorMessage(visit.notices()[0]?.message)).toBe(message);
+			expect(visit.executeTool).not.toHaveBeenCalled();
+			const request = visit.request();
+			expect(request.state).toBe('failed');
+			expect(request.attempts.map(attempt => attempt.outcome?.kind)).toEqual(retry ? ['provider_error', 'interrupted'] : ['interrupted']);
+			expect(request.attempts.at(-1)?.usage).toMatchObject({ totalTokens: 24 });
+			const entries = visit.entries();
+			if (output === 'reply') {
+				expect(entries).toEqual(expect.arrayContaining([
+					expect.objectContaining({ kind: 'message', requestId: request.id, attempts: expect.objectContaining({ count: attempts }),
+						message: expect.objectContaining({ status: 'interrupted', message: expect.objectContaining({ content: 'Partial reply.', reasoning: 'Started thinking.', tool_calls: [expect.objectContaining({ id: 'one' })] }) }) }),
+					expect.objectContaining({ kind: 'message', message: expect.objectContaining({ role: 'tool', message: expect.objectContaining({ tool_call_id: 'one' }) }) }),
+				]));
+				expect(request.attempts.at(-1)?.outcome).toMatchObject({ kind: 'interrupted', response: expect.stringContaining('Started thinking.') });
+			} else {
+				expect(entries).toContainEqual(expect.objectContaining({ kind: 'notice', notice: expect.objectContaining({
+					kind: 'request_failed', requestId: request.id, attempts: expect.objectContaining({ count: attempts }),
+				}) }));
+				if (output === 'fragment') expect(request.attempts.at(-1)?.partialResponse).toContain('votes');
+			}
+		} finally { h.close(); }
+	});
+
+	it('records a provider stream that ends early as failed and keeps its interrupted reply', async () => {
+		const h = await harness(() => new Response('data: {"choices":[{"delta":{"content":"Partial reply."}}]}\n\n'));
+		try {
+			const visit = admittedProviderVisit(h);
+			await vi.advanceTimersByTimeAsync(1);
+			const message = 'Inference response ended before the provider completed it.';
+			expect(await visit.pending).toMatchObject({ status: 'failed', error: message });
+			const request = visit.request();
+			expect(request).toMatchObject({ state: 'failed', attempts: [{ outcome: { kind: 'interrupted', response: expect.stringContaining('Partial reply.') } }] });
+			expect(visit.entries()).toContainEqual(expect.objectContaining({ kind: 'message', requestId: request.id }));
+			expect(visit.notices()).toEqual([expect.objectContaining({ kind: 'runtime_failure', message })]);
+			expect(h.dispatches).toHaveLength(1);
+		} finally { h.close(); }
+	});
+
+	it('shows the saved interrupted reply while the provider metadata lookup delays publication', async () => {
+		const outputAt = 100;
+		const h = await harness(() => heartbeatStream([[outputAt, {
+			id: 'gen-test', choices: [{ delta: { content: 'Partial reply.', reasoning: 'Reason.' } }],
+			usage: { prompt_tokens: 20, completion_tokens: 4, total_tokens: 24 },
+		}]]));
+		const providerFetch = globalThis.fetch;
+		const metadata = vi.fn(async () => {
+			await new Promise(resolve => setTimeout(resolve, 3_100));
+			return Response.json({ data: { provider_name: 'Baidu' } });
+		});
+		vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+			init?.method === 'GET' ? metadata() : providerFetch(input, init));
+		try {
+			const visit = admittedProviderVisit(h, { ...settings, apiKey: 'fixture-key' });
+			await vi.advanceTimersByTimeAsync(outputAt + providerStreamOutputTimeoutMs + 1_500);
+			expect(metadata).toHaveBeenCalledOnce();
+			const request = visit.request();
+			const log = new AgentLogStore(h.runtime.state.storage);
+			expect(request.state).toBe('failed');
+			expect(log.responsePublication('run')).toMatchObject({ requestId: request.id, assistantSeq: null });
+			const entries = visit.entries();
+			expect(entries).toContainEqual(expect.objectContaining({
+				kind: 'live', requestId: request.id, response: expect.stringContaining('Partial reply.'),
+			}));
+			expect(entries).not.toContainEqual(expect.objectContaining({
+				kind: 'notice', notice: expect.objectContaining({ kind: 'request_failed', requestId: request.id }),
+			}));
+			await vi.advanceTimersByTimeAsync(1_600);
+			expect(await visit.pending).toMatchObject({ status: 'failed' });
+			expect(log.responsePublication('run')).toBeNull();
+			expect(visit.entries()).toContainEqual(expect.objectContaining({ kind: 'message', requestId: request.id }));
+		} finally { h.close(); }
+	});
+
+	it('reports the logged attempt total when the replay of a malformed reply times out', async () => {
+		const h = await harness(attempt => attempt === 1 ? streamReply({
+			choices: [{ delta: { tool_calls: [
+				{ index: 0, type: 'function', id: 'one', function: { name: 'vote', arguments: '{"votes":[' } },
+			] } }], usage: { prompt_tokens: 1100, completion_tokens: 10, total_tokens: 1110, cost: 0.01 },
+		}) : heartbeatStream());
+		try {
+			const visit = admittedProviderVisit(h);
+			await vi.advanceTimersByTimeAsync(providerStreamOutputTimeoutMs);
+			expect(await visit.pending).toMatchObject({ status: 'failed' });
+			expect(h.dispatches).toHaveLength(2);
+			expect(visit.executeTool).not.toHaveBeenCalled();
+			const request = visit.request();
+			expect(request.attempts.map(attempt => attempt.outcome?.kind)).toEqual(['dropped_invalid_output', 'interrupted']);
+			expect(request.attempts[0]?.usage).toMatchObject({ totalCost: 0.01 });
+			const notices = visit.notices();
+			expect(notices).toEqual([expect.objectContaining({ kind: 'runtime_failure', message: {
+				kind: 'provider_loop_request', attempts: request.attempts.length,
+				cause: { kind: 'provider_stream_idle_timeout', timeoutMs: providerStreamOutputTimeoutMs },
+			} })]);
+			expect(ownerFacingRuntimeErrorMessage(notices[0]?.message)).toContain('after 2 provider attempts');
+		} finally { h.close(); }
+	});
+
+	it('settles an owner-stopped stream as interrupted without a failure notice', async () => {
+		const h = await harness(() => heartbeatStream([[100, { choices: [{ delta: { content: 'Partial reply.' } }] }]]));
+		try {
+			const visit = admittedProviderVisit(h);
+			await vi.advanceTimersByTimeAsync(100);
+			await h.runtime.stopTick('bot');
+			expect(await visit.pending).toMatchObject({ status: 'stopped' });
+			expect(visit.request()).toMatchObject({ state: 'failed', attempts: [{ outcome: { kind: 'interrupted' }, partialResponse: expect.stringContaining('Partial reply.') }] });
+			expect(h.events('tick_failed')).toEqual([]);
+			expect(h.events('tick_stopped')).toHaveLength(1);
+			expect(visit.notices()).toEqual([]);
+		} finally { h.close(); }
+	});
+
+	it('allows a stream with regular output to outlast the visit inactivity window', async () => {
+		const h = await harness(() => new Response(new ReadableStream<Uint8Array>({
+			start(stream) {
+				const send = (data: string) => stream.enqueue(new TextEncoder().encode(`data: ${data}\n\n`));
+				for (let i = 1; i <= 7; i++) setTimeout(() => send(JSON.stringify({
+					choices: [{ delta: i % 2 ? { content: 'a' } : { reasoning: 'b' } }],
+				})), i * 50_000);
+				setTimeout(() => { send('[DONE]'); stream.close(); }, 355_000);
+			},
+		})));
+		try {
+			const pending = h.loop(owner);
+			await vi.advanceTimersByTimeAsync(355_000);
+			expect(await pending).toMatchObject({ content: 'aaaa' });
+			expect(h.dispatches).toHaveLength(1);
+			expect(h.events('tick_failed')).toEqual([]);
 			expect(h.alarmErrors).toEqual([]);
 		} finally { h.close(); }
 	});

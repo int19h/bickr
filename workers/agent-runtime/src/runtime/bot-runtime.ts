@@ -428,6 +428,7 @@ import {
 	OwnerNoticeExpiredError,
 	ProviderUsageExportCancelledError,
 	ProviderResponseInterruptedError,
+	ProviderStreamIdleTimeoutError,
 	runtimeErrorCause,
 	runtimeErrorText,
 	type CompactionReasoningDiagnostic,
@@ -4503,6 +4504,8 @@ export class BotRuntime {
 						throw error;
 					}
 				}
+				// A complete reply can still be interrupted during publication by Stop.
+				const requestState = interruptedError ? 'failed' : 'succeeded';
 				try {
 					this.throwIfStopped(runId, runContext.signal);
 				} catch (error) {
@@ -4549,7 +4552,7 @@ export class BotRuntime {
 							log.settle(attemptId, responseStatus === 'interrupted' ? { kind: 'interrupted', response: JSON.stringify(providerResponseLogPayload(response, responseStatus)) } : { kind: 'success', response: JSON.stringify(providerResponseLogPayload(response, responseStatus)) });
 							if (providerResponseMessageForHistory(response)) log.stageResponsePublication({ kind: 'provider_response', runId, requestId: logicalRequestId!, eventSeq: requestEvent.seq, attemptId, assistantSeq: null, pendingCallIds: response.toolCalls.map(call => call.id) });
 						}
-						log.finish(logicalRequestId!, 'succeeded');
+						log.finish(logicalRequestId!, requestState);
 					});
 				};
 				if (response.usage) {
@@ -5221,11 +5224,16 @@ export class BotRuntime {
 			const attemptId = this.agentLogStore().startAttempt(requestId, body);
 
 			try {
+				let dispatchedAt = Date.now();
+				const onDispatch = this.providerProgressCallback(runId);
 				const streamResponse = providerStreamFetchResponse(await this.fetchProviderResponse(
-					requestSettings, endpoint, body, signal, this.providerProgressCallback(runId),
+					requestSettings, endpoint, body, signal, () => {
+						dispatchedAt = Date.now();
+						onDispatch?.();
+					},
 				));
 				const response = await this.consumeProviderResponse(
-					runId, streamSeq, streamResponse.stream, signal, streamResponse.responseId, streamResponse.transportStatus,
+					runId, streamSeq, streamResponse.stream, signal, streamResponse.responseId, streamResponse.transportStatus, dispatchedAt,
 				);
 				this.agentLogStore().recordAttribution(attemptId, inferenceAttribution);
 				if (response.usage) {
@@ -5257,7 +5265,11 @@ export class BotRuntime {
 					settings: requestSettings,
 				});
 				if (error instanceof ProviderResponseInterruptedError) {
-					throw new ProviderResponseInterruptedError({ ...error.response, requestBody: body, inferenceAttribution, inferenceAttemptId: attemptId }, error.originalError);
+					// Keep the terminal cause and attempt count without entering the retry policy.
+					const cause = error.originalError instanceof ProviderStreamIdleTimeoutError
+						? new ProviderLoopRequestError(error.originalError, body, this.agentLogStore().attemptCount(requestId))
+						: error.originalError;
+					throw new ProviderResponseInterruptedError({ ...error.response, requestBody: body, inferenceAttribution, inferenceAttemptId: attemptId }, cause);
 				}
 				if (error instanceof TickStoppedError || isAbortError(error)) {
 					throw error;
@@ -5623,6 +5635,7 @@ export class BotRuntime {
 		signal: AbortSignal,
 		generationResponseId?: string,
 		transportStatus?: number,
+		dispatchedAt?: number,
 	): Promise<ProviderResponse> {
 		return consumeProviderSseResponse(
 			runId,
@@ -5643,6 +5656,7 @@ export class BotRuntime {
 					this.broadcastProviderDelta(activeRunId, activeStreamSeq, payload),
 			},
 			generationResponseId,
+			dispatchedAt,
 		);
 	}
 
