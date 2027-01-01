@@ -120,6 +120,9 @@ it('journals the included notification and leaves a budget-omitted one pending',
 	const rows = await runInDurableObject(namespace.get(namespace.idFromName(botId)), async (_instance, state) => state.storage.sql.exec<{ tool_result_view_json: string | null }>('SELECT tool_result_view_json FROM loop_messages').toArray());
 	expect(rows.filter(item => item.tool_result_view_json?.includes(row.id))).toHaveLength(1);
 	expect(rows.filter(item => item.tool_result_view_json?.includes(omittedId))).toHaveLength(0);
+	const next = await recordVisit(botId, []);
+	expect(next.outcome.runtimeState.stored_notification_delivery_v1).toBeUndefined();
+	expect(await testEnv.BICKR_D1.prepare('SELECT notification_id FROM notifications WHERE notification_id = ?').bind(omittedId).first()).not.toBeNull();
 });
 
 it.each([
