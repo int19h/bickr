@@ -9261,11 +9261,26 @@ button.inference-model-name:hover { text-decoration: underline; }
 
 .owner-edit-conflict > output {
 	grid-column: 1;
+	max-block-size: 12lh;
 	overflow-wrap: anywhere;
+	overflow-y: auto;
+	scrollbar-color: var(--ink-3) transparent;
 	white-space: pre-wrap;
 }
 
 .owner-edit-conflict > button {
 	grid-column: 2;
 	grid-row: 1 / span 2;
+}
+
+@media (max-width: 680px) {
+	.owner-edit-conflict {
+		grid-template-columns: minmax(0, 1fr);
+	}
+
+	.owner-edit-conflict > button {
+		grid-column: 1;
+		grid-row: auto;
+		justify-self: start;
+	}
 }

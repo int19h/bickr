@@ -1631,7 +1631,7 @@ describe("participant detail visits", () => {
 		await waitForUi(() => Boolean(textareaWith(initial)));
 		await setControlValue(textareaWith(initial)!, "My bio");
 		await click("Save changes");
-		expect(box.textContent).toContain("A newer version is saved. Your edits are still here.");
+		expect(box.querySelector(".owner-edit-notice")?.textContent).toBe("A newer version is saved. Your edits are still here. To keep yours, save again.");
 		expect(box.querySelector(".owner-edit-conflict output")?.textContent).toBe("Another tab's bio");
 		expect(textareaWith("My bio")).toBeDefined();
 		await click("Save changes");
@@ -1639,6 +1639,43 @@ describe("participant detail visits", () => {
 		expect(box.querySelector(".owner-edit-conflict output")?.textContent).toBe("A third version");
 		await click("Use saved version");
 		expect(textareaWith("A third version")).toBeDefined();
+		expect(findButton(box, "Save changes")?.disabled).toBe(true);
+	});
+
+	it("saves all edited fields on retry when only a long prompt conflicts", async () => {
+		const { routes, scout } = participantFixture();
+		const attempts: OwnerEdit[] = [];
+		const originalPrompt = scout.prompt!.text;
+		const savedPrompt = "Record each tidal observation in the log. ".repeat(150).slice(0, 6000);
+		const changes = { prompt: "My prompt", shortBio: "My bio" };
+		routes.set(`PATCH ${scoutDetailPath}`, init => {
+			attempts.push(JSON.parse(String(init?.body)));
+			if (attempts.length === 1) {
+				return Response.json({
+					ok: false, error: "conflict", message: "Changed",
+					details: { editCause: "changed", editConflicts: { prompt: savedPrompt } },
+				}, { status: 409 });
+			}
+			return okJson({ bot: { ...scout, prompt: localizedText(changes.prompt, en), shortBio: localizedText(changes.shortBio, en) } });
+		});
+		await openApp(scoutEditPath);
+		await waitForUi(() => Boolean(textareaWith(originalPrompt)));
+		await setControlValue(textareaWith(originalPrompt)!, changes.prompt);
+		await setControlValue(textareaWith(scout.shortBio.text)!, changes.shortBio);
+		await click("Save changes");
+		const savedVersions = box.querySelectorAll<HTMLOutputElement>(".owner-edit-conflict output");
+		expect(savedVersions).toHaveLength(1);
+		expect(savedVersions[0]?.textContent).toBe(savedPrompt);
+		expect(savedVersions[0]?.tabIndex).toBe(0);
+		expect(textareaWith(changes.prompt)).toBeDefined();
+		expect(textareaWith(changes.shortBio)).toBeDefined();
+
+		await click("Save changes");
+		expect(attempts).toEqual([originalPrompt, savedPrompt].map(prompt => ({
+			kind: "owner_edit", id: scout.id, changes,
+			expected: { prompt, shortBio: scout.shortBio.text },
+		})));
+		expect(box.querySelector(".owner-edit-notice")).toBeNull();
 		expect(findButton(box, "Save changes")?.disabled).toBe(true);
 	});
 

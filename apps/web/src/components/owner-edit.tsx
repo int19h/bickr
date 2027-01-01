@@ -2,7 +2,7 @@ import type { EditValue, EditValues } from "@bickr/shared/model";
 import {
 	editValues, getEditPath, sameEditValue, type EditFields, type OwnerEdit,
 } from "@bickr/shared/owner-edit";
-import { createContext, useContext, useEffect, useRef, useState, type Dispatch, type SetStateAction } from "react";
+import { createContext, useContext, useEffect, useId, useRef, useState, type Dispatch, type SetStateAction } from "react";
 import type { ApiFailure, ApiResult } from "../api";
 
 export class OwnerEditSaveError extends Error {
@@ -38,7 +38,7 @@ function noticeFor(error: unknown): Notice {
 }
 
 const noticeText = {
-	changed: "A newer version is saved. Your edits are still here.",
+	changed: "A newer version is saved. Your edits are still here. To keep yours, save again.",
 	target_changed: "This item changed or was removed. Copy your edits before leaving.",
 	waiting_for_current: "The latest version isn’t available yet. Your edits are still here.",
 	unknown: "We couldn’t confirm the save. Your edits are still here.",
@@ -225,6 +225,7 @@ export function OwnerEditNotice({ notice }: { notice: Notice | null }) {
 
 export function OwnerEditConflict({ field }: { field?: string }) {
 	const context = useContext(OwnerEditConflicts);
+	const labelId = useId();
 	if (!context || !field || !Object.hasOwn(context.values, field)) return null;
 	const saved = context.values[field]!;
 	const display = saved === null || (isRecord(saved) && saved.kind === "absent") ? "No override"
@@ -234,8 +235,8 @@ export function OwnerEditConflict({ field }: { field?: string }) {
 		: isRecord(saved) ? String("locale" in saved ? saved.locale : saved.kind)
 		: String(saved);
 	return <div className="owner-edit-conflict">
-		<span>Saved version</span>
-		<output>{display}</output>
+		<span id={labelId}>Saved version</span>
+		<output aria-labelledby={labelId} role="region" tabIndex={0}>{display}</output>
 		<button className="btn compact" type="button" onClick={() => context.useSaved(field, saved)}>Use saved version</button>
 	</div>;
 }
