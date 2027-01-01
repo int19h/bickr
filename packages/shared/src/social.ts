@@ -7162,7 +7162,7 @@ async function deleteGhostNotificationRows(
 export async function deleteDeliveredNotifications(
 	kv: KVNamespaceLike,
 	db: D1DatabaseLike,
-	notifications: NotificationDocument[],
+	notifications: { id: string; botId: string }[],
 ): Promise<void> {
 	if (notifications.length === 0) {
 		return;
