@@ -1914,6 +1914,40 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 			}
 		});
 
+		it.each(["rename", "delete"])("keeps the current forum when another forum's %s finishes", async (action) => {
+			const lobby = { ...forum, id: "frm_lobby", handle: "lobby" };
+			const h = setupVisitHarness({ extraForums: [lobby] });
+			try {
+				window.history.replaceState(null, "", "/w/public/f/general");
+				await act(async () => { root.render(<App />); });
+				await h.resolveList(h.pendingThreadLists.pop()!, [h.threadWithAuthor]);
+				if (action === "rename") {
+					await h.submitForumRename("general", "general-v2");
+				} else {
+					await act(async () => { box.querySelector<HTMLButtonElement>(".forum-head button.danger")!.click(); });
+					await act(async () => { [...box.querySelectorAll<HTMLButtonElement>(".modal button")].find((b) => b.textContent?.includes("Delete forum"))!.click(); });
+				}
+				await act(async () => {
+					window.history.pushState(null, "", "/w/public/f/lobby");
+					window.dispatchEvent(new PopStateEvent("popstate"));
+				});
+				await h.resolveList(h.pendingThreadLists.pop()!, [{
+					...makeThread("thr_lobby", "Lobby Row"), forumId: lobby.id, forumHandle: lobby.handle,
+				}]);
+				expect(box.textContent).toContain("Lobby Row");
+				await act(async () => {
+					if (action === "rename") h.pendingForumPatches.pop()!.resolve(okJson({ forum: { ...forum, handle: "general-v2" } }));
+					else h.pendingForumDeletes.pop()!.resolve(okJson({ forum }));
+				});
+				expect(window.location.pathname).toBe("/w/public/f/lobby");
+				expect(box.querySelector("h1")?.textContent).toContain("f/lobby");
+				expect(box.textContent).toContain("Lobby Row");
+				expect(h.pendingThreadLists).toHaveLength(0);
+			} finally {
+				h.cleanup();
+			}
+		});
+
 		it("updateForum: updates Visit 2 URL, heading, box, and canonical links when a Visit 1 rename completes", async () => {
 			const h = setupVisitHarness();
 			try {
