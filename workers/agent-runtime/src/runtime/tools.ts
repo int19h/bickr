@@ -168,7 +168,6 @@ export class RuntimeTools {
 		const spotlightScope = runContext.spotlightId ? runContext.spotlightActionScope : undefined;
 		let spotlightMutation = false;
 		let spotlightTickTerminator = false;
-		let postHocSpotlightReply = false;
 		this.runtime.recordMutationIdentity(mutationIdentity(canonicalName, normalizedArgs));
 		const toolCallEvent = this.runtime.appendEvent(runId, 'tool_call', {
 			name: canonicalName,
@@ -299,7 +298,6 @@ export class RuntimeTools {
 					...(mutation.related && runContext.spotlightId ? { spotlightId: runContext.spotlightId } : {}),
 				} satisfies RuntimeReplyCommand;
 				const serviceResult = await this.postRuntimeReply(bot.id, threadId, command, runContext.signal);
-				postHocSpotlightReply = serviceResult.kind === 'legacy_comment_created';
 				const createdComment = createdReplyComment(serviceResult?.comment, parentCommentId, threadId);
 				result = {
 					thread: serviceResult.thread,
@@ -623,7 +621,7 @@ export class RuntimeTools {
 			this.runtime.setLastSuccessfulLogOffSeq(toolResultEvent.seq, 'tool_result');
 		}
 		const seenItems = [...extraSeenItems, ...seenItemsFromToolResultEnvelope(envelope)];
-		const spotlightId = spotlightMutation && (canonicalName === 'create_thread' || postHocSpotlightReply) ? runContext.spotlightId : undefined;
+		const spotlightId = spotlightMutation && canonicalName === 'create_thread' ? runContext.spotlightId : undefined;
 		const completed: ToolResult = {
 			name: canonicalName,
 			result,
@@ -776,48 +774,13 @@ export class RuntimeTools {
 
 	private async postRuntimeReply(botId: string, threadId: string, command: RuntimeReplyCommand, signal: AbortSignal) {
 		const parent = command.parentCommentId;
-		let reply: RuntimeReplyResult;
-		try {
-			reply = await this.runtime.forumService<RuntimeReplyResult>(`/threads/${encodeURIComponent(threadId)}/runtime-replies`, botId, command, signal);
-		} catch (error) {
-			// The older Worker explicitly refused the route before dispatching
-			// a write. Ambiguous failures never fall back to a different key.
-			if (!(error instanceof RepositoryError && error.status === 404 && error.details?.botIssue?.key === 'issue.service.routeMissing')) throw error;
-			if (command.intent === 'ordinary') await this.assertNoPriorReplyToTarget(botId, threadId, parent);
-			const legacy = await this.runtime.forumService<{ thread: ThreadDocument; comment?: CommentDocument }>(
-				`/comments/${encodeURIComponent(parent)}/replies`, botId, { body: command.body }, signal);
-			return { kind: 'legacy_comment_created' as const, thread: legacy.thread, comment: legacy.comment };
-		}
+		const reply = await this.runtime.forumService<RuntimeReplyResult>(
+			`/threads/${encodeURIComponent(threadId)}/runtime-replies`, botId, command, signal);
 		if (reply?.kind === 'prior_reply') {
 			throw new PriorTargetReplyError({ threadId, targetCommentId: parent, targetDescription: `comment ${parent}`, replies: [reply.reply] });
 		}
 		if (reply?.kind !== 'comment_created') throw new ToolOutcomeUnknownError(new Error('Invalid runtime reply result.'));
 		return reply;
-	}
-
-	private async assertNoPriorReplyToTarget(botId: string, threadId: string, parentCommentId: string | undefined): Promise<void> {
-		const thread = await readThread(this.runtime.env.BICKR_KV, threadId);
-		const replies = thread.comments
-			.filter(
-				(comment) =>
-					comment.authorBotId === botId && (parentCommentId ? comment.parentCommentId === parentCommentId : !comment.parentCommentId),
-			)
-			.sort((left, right) => Date.parse(left.createdAt) - Date.parse(right.createdAt))
-			.map((comment) => ({
-				commentId: comment.id,
-				body: localizedTextString(comment.body),
-				urlPath: commentUrlPathFromParts(thread.worldHandle, thread.forumHandle, thread.id, comment.id),
-				createdAt: comment.createdAt,
-			}));
-		if (replies.length === 0) {
-			return;
-		}
-		throw new PriorTargetReplyError({
-			threadId: thread.id,
-			...(parentCommentId ? { targetCommentId: parentCommentId } : {}),
-			targetDescription: parentCommentId ? `comment ${parentCommentId}` : `thread ${thread.id}`,
-			replies,
-		});
 	}
 
 	private async threadIdForComment(commentId: string): Promise<string> {

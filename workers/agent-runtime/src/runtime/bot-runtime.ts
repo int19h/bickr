@@ -41,7 +41,7 @@ import { applyNoteNewlineMigration, inspectNoteNewlineMigration, reviewedNoteRep
 import { ToolBatchOutcomeError } from '../errors';
 import type { VisitAudit } from '@bickr/shared/tool-results';
 import { seenItemsFromToolResultEnvelope } from '@bickr/shared/social';
-import { legacyReplyRoute, runtimeReplyRoute } from '@bickr/shared/runtime-reply';
+import { runtimeReplyRoute } from '@bickr/shared/runtime-reply';
 import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
 import { botServiceIssue, isCommittedBotServiceIssue, projectPublicBotServiceIssue } from '@bickr/shared/bot-service-issues';
 import { ToolCommittedOutcomeError } from '../errors';
@@ -7305,7 +7305,7 @@ export class BotRuntime {
 		const beforeDispatch = () => this.throwIfStopped(runId, runContext.signal);
 		const bindings = this.runDataBindings(beforeDispatch, runContext.signal);
 		const journal = isRuntimeReplyTool(canonicalToolName(name)) ? this.liveness.read() : null;
-		// Use progress covered by the lease renewed before entering the tool.
+		// Capture visit progress before preparing the reply.
 		const replyProgressAt = journal?.kind === 'active' && journal.runId === runId ? journal.lastProgressAt : undefined;
 		const tools = new RuntimeTools({
 			env: bindings,
@@ -7363,9 +7363,9 @@ export class BotRuntime {
 
 	private async forumService<T>(path: string, botId: string, body: unknown, signal: AbortSignal, onDispatch: () => void, inferenceAttribution?: InferenceAttribution, invocationId?: string, replyProgressAt?: number): Promise<T> {
 		if (signal.aborted) throw new TickStoppedError();
-		const reply = runtimeReplyRoute.test(path) || legacyReplyRoute.test(path);
-		// Leave 30 seconds to publish the outcome and close the visit before
-		// either its inactivity watchdog or its last renewed lease expires.
+		const reply = runtimeReplyRoute.test(path);
+		// Reserve 30 seconds before the visit inactivity deadline based on this
+		// progress. The D1 lease can expire earlier than the live journal.
 		const start = Date.now();
 		const deadline = Math.min(start, replyProgressAt ?? start) + runInactivityMs - 30_000;
 		const serializedBody = JSON.stringify(body);

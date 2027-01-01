@@ -62,6 +62,10 @@ A remote migration missing from the source tree blocks a rollback.
 This check compares filenames. D1 does not record migration content hashes. Never edit
 an applied migration. Use a new migration for any repair.
 
+The release script deploys the forum Worker before the agent runtime Worker so the running runtime can keep using the older reply endpoint until it is updated.
+For a rollback, restore the runtime first, then the forum.
+Before restoring the forum, let in-flight replies and their sender notice jobs finish with the current forum version.
+
 Workers receive the full source SHA as their version tag and message. Pages uses
 the explicit `test` or `main` branch, the full source SHA, and a clean-tree marker.
 The script then compares active Worker version IDs, Pages source, and the environment with the release record.

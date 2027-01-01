@@ -122,20 +122,6 @@ describe('actual preparation and send boundaries', () => {
 		});
 	});
 
-	it('uses the legacy reply when the older Worker explicitly refuses the new route', async () => {
-		const h = harness('reply_to_comment', { commentRef: 'c/cmt_root', body: lt('Reply') });
-		const comment = { id: 'cmt_created', parentCommentId: 'cmt_root', threadId: thread.id, authorBotId: bot.id, body: lt('Reply') };
-		h.fetch.mockResolvedValueOnce(Response.json({ ok: false, error: 'not_found', message: 'Unsupported route.',
-			details: { botIssue: botServiceIssue('issue.service.routeMissing', {}) } }, { status: 404 }));
-		h.fetch.mockResolvedValueOnce(Response.json({ ok: true, data: { thread, comment } }));
-		await expect(h.execute({ mode: 'spotlight', spotlightId: 'spt_fixture', spotlightActionScope: {
-			commentIds: new Set(['cmt_root']), authorBotIds: new Set(), authorHandles: new Set(),
-		} })).resolves.toMatchObject({ envelope: { kind: 'comment_created', comment }, bookkeeping: { spotlightId: 'spt_fixture' } });
-		expect(h.fetch.mock.calls.map(([request]) => new URL(request.url).pathname)).toEqual([
-			'/threads/thr_thread/runtime-replies', '/comments/cmt_root/replies',
-		]);
-	});
-
 	it.each([false, true])('only attributes scoped replies and leaves sender delivery to the new writer (scoped=%s)', async scoped => {
 		const h = harness('make_additional_reply_to_the_same_comment', { commentRef: 'c/cmt_root', body: lt('Reply') });
 		const comment = { id: 'cmt_created', parentCommentId: 'cmt_root', threadId: thread.id, authorBotId: bot.id, body: lt('Reply') };

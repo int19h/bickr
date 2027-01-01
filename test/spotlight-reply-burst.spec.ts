@@ -79,7 +79,7 @@ async function seedThread(f: Fixture, comments: number, raisedCap: boolean): Pro
 	const root = thread.comments[0]!;
 	const dummy = Array.from({ length: comments - 1 }, (_, index) => ({
 		...root, id: makeShortContentId(), parentCommentId: root.id,
-		body: requiredLt(`Fixture reply ${index} ${"a".repeat(comments > 100 ? 1325 : 40)}`),
+		body: requiredLt(`Fixture reply ${index} ${"a".repeat(raisedCap ? 1325 : 40)}`),
 	}));
 	for (let start = 0; start < dummy.length; start += 50) {
 		await db.batch(dummy.slice(start, start + 50).map(comment => db.prepare(`INSERT INTO comments_index (
@@ -216,8 +216,8 @@ async function runVisits(input: {
 			const events = state.storage.sql.exec<{ type: string; payload_json: string }>(
 				"SELECT type, payload_json FROM events WHERE type IN ('tool_result', 'tick_completed', 'tick_failed', 'tick_stopped') ORDER BY seq").toArray();
 			return events.map(row => ({ type: row.type, ...JSON.parse(row.payload_json) } as {
-				type: string; name?: string; outcome?: string; envelope?: { kind: string; comment?: { id: string } };
-				result?: { kind?: string }; reason?: string; message?: string;
+				type: string; name?: string; outcome?: string;
+				result?: { kind?: string; commentId?: string }; reason?: string; message?: string;
 			}));
 		}));
 	}
@@ -236,20 +236,18 @@ async function noticeIds(spotlightId: string, sender: string): Promise<string[]>
 	return rows.results.map(row => row.source_id);
 }
 
-it.each([
-	{ comments: 6, cap: false, barrier: false, turn: 1500, expected: 100 },
-	{ comments: 140, cap: true, barrier: true, turn: 2104, expected: 100 },
-	{ comments: 140, cap: false, barrier: false, turn: 2104, expected: 60 },
-])("settles a burst with $comments earlier comments and raised cap=$cap", async ({ comments, cap, barrier, turn, expected }) => {
-	const f = await visitFixture("burst");
-	const botIds = await cloneAuthors(f, 100);
-	const thread = await seedThread(f, comments, cap);
+it("settles 100 simultaneous replies to a large thread", async () => {
+	const f = await visitFixture("burst", 0);
+	const comments = 140;
+	const expected = 100;
+	const botIds = await cloneAuthors(f, expected);
+	const thread = await seedThread(f, comments, true);
 	let writes = 0;
 	let d1Calls = 0;
 	let threadPuts = 0;
 	let logicalTime = 0;
 	let putAt = -1000;
-	const step = turn === 1500 ? 70 : 110;
+	const step = 110;
 	const stub = forumStub(thread.id);
 	const holds: number[] = [];
 	const prepareForum = () => runInDurableObject(stub, instance => {
@@ -289,7 +287,7 @@ it.each([
 	const responses: Array<{ elapsed: number; received: number; status: number }> = [];
 	let threadRead: Promise<number> | undefined;
 	const visit = await runVisits({
-		cookie: f.cookie, forum: f.forum, thread, botIds, barrier, prepareForum,
+		cookie: f.cookie, forum: f.forum, thread, botIds, barrier: true, prepareForum,
 		forumResponse: async (_request, pending) => {
 			const started = Date.now();
 			if (!threadRead) {
@@ -308,8 +306,8 @@ it.each([
 	if (replies.length !== expected || visit.sent.size !== 100) {
 		const byState = new Map<string, number>();
 		for (const events of visit.results) {
-			const key = JSON.stringify(events.map(({ type, name, outcome, envelope, result, reason, message }) =>
-				[type, name, outcome ?? envelope?.kind ?? result?.kind, reason, message]));
+			const key = JSON.stringify(events.map(({ type, name, outcome, result, reason, message }) =>
+				[type, name, outcome ?? result?.kind, reason, message]));
 			byState.set(key, (byState.get(key) ?? 0) + 1);
 		}
 		console.log("Burst exit states", [...byState]);
@@ -325,21 +323,18 @@ it.each([
 	const replyResults = visit.results.flatMap(rows => rows.filter(row => row.name === "reply_to_comment"));
 	expect(replyResults.filter(row => row.outcome === "unknown")).toHaveLength(0);
 	const ids = replies.map(reply => reply.id).sort();
-	expect(replyResults.flatMap(row => row.envelope?.comment ? [row.envelope.comment.id] : []).sort()).toEqual(ids);
-	expect(responses.map(({ status }) => status).sort()).toEqual([
-		...Array<number>(expected).fill(201), ...Array<number>(100 - expected).fill(409),
-	]);
-	// Time-compressed control: place the successful responses on a worst-case
-	// simultaneous-arrival queue at the selected per-turn hold time. A separate
-	// fake-timer dispatch test exercises actual aborts at the old deadline.
-	const waits = replies.map((_, index) => (index + 1) * turn);
-	const oldTimeoutMisses = waits.filter(wait => wait >= serviceBindingTimeoutMs).length;
-	if (expected === 100) {
-		expect(visit.modelTurns.size).toBe(100);
-		expect([...visit.modelTurns.values()].every(turns => turns === 1)).toBe(true);
-		expect(oldTimeoutMisses).toBe(turn === 1500 ? 61 : 72);
-		expect(waits.at(-1)).toBeLessThan(240_000);
-	}
+	expect(replyResults.filter(row => row.result?.kind === "reply_created").map(row => row.result?.commentId).sort()).toEqual(ids);
+	expect(responses.map(({ status }) => status)).toEqual(Array<number>(expected).fill(201));
+	expect(visit.modelTurns.size).toBe(expected);
+	expect([...visit.modelTurns.values()].every(turns => turns === 1)).toBe(true);
+	// Model simultaneous arrivals at both turn lengths. The fake-timer
+	// dispatch test exercises cancellation at the old deadline.
+	const models = [1500, 2104].map(turn => {
+		const waits = replies.map((_, index) => (index + 1) * turn);
+		return { turn, waits, oldTimeoutMisses: waits.filter(wait => wait >= serviceBindingTimeoutMs).length };
+	});
+	expect(models.map(model => model.oldTimeoutMisses)).toEqual([61, 72]);
+	for (const model of models) expect(model.waits.at(-1)).toBeLessThan(240_000);
 	const indexed = await db.prepare("SELECT comment_id FROM comments_index WHERE thread_id = ? ORDER BY comment_id").bind(thread.id).all<{ comment_id: string }>();
 	expect(indexed.results.map(row => row.comment_id)).toEqual(final.comments.map(comment => comment.id).sort());
 	await runInDurableObject(stub, async (_instance, state) => {
@@ -348,21 +343,45 @@ it.each([
 	});
 	expect(await db.prepare("SELECT COUNT(*) AS active FROM bot_runtime_index WHERE active_run_id IS NOT NULL OR lease_expires_at IS NOT NULL").first())
 		.toEqual({ active: 0 });
-	if (expected === 100) expect(await noticeIds(visit.spotlightId, f.ownerId)).toEqual(ids);
+	expect(await noticeIds(visit.spotlightId, f.ownerId)).toEqual(ids);
 	const lastAnswerMs = responses.filter(({ status }) => status === 201).at(-1)!.received;
 	const quantiles = (items: number[]) => {
 		const sorted = items.toSorted((left, right) => left - right);
 		return { p50: sorted[Math.ceil(sorted.length * 0.5) - 1], p90: sorted[Math.ceil(sorted.length * 0.9) - 1], max: sorted.at(-1) };
 	};
-	console.log("Spotlight burst", { comments, cap, visits: 100, published: expected, d1Calls, threadPuts,
+	console.log("Spotlight burst", { comments, visits: expected, published: replies.length, d1Calls, threadPuts,
 		localMs: visit.elapsed, firstAnswerMs: responses[0]!.received - visit.started, lastAnswerMs: lastAnswerMs - visit.started,
 		localWaitMs: quantiles(responses.map(response => response.elapsed)), localHoldMs: quantiles(holds),
-		threadReadMs: await threadRead, allNoticesVerifiedMs: expected === 100 ? Date.now() - lastAnswerMs : undefined,
-		modeledWaitMs: quantiles(waits), oldTimeoutMisses, modeledKvAndD1Ms: logicalTime });
+		threadReadMs: await threadRead, allNoticesVerifiedMs: Date.now() - lastAnswerMs,
+		models: models.map(({ turn, waits, oldTimeoutMisses }) => ({ turn, waitMs: quantiles(waits), oldTimeoutMisses })),
+		modeledKvAndD1Ms: logicalTime });
 }, 120_000);
 
+it("admits only one reply when a thread has one slot left", async () => {
+	const f = await visitFixture("spotlight-cap", 0);
+	const botIds = await cloneAuthors(f, 3);
+	const thread = await seedThread(f, 199, false);
+	const statuses: number[] = [];
+	const visit = await runVisits({
+		cookie: f.cookie, forum: f.forum, thread, botIds,
+		forumResponse: async (_request, pending) => {
+			const response = await pending;
+			statuses.push(response.status);
+			return response;
+		},
+	});
+	const final = await readThread(kv, thread.id);
+	expect(statuses.sort()).toEqual([201, 409, 409]);
+	expect(final.comments).toHaveLength(200);
+	expect(final.revision).toBe(thread.revision + 1);
+	const events = visit.results.flat().filter(event => event.name === "reply_to_comment");
+	expect(events.filter(event => event.result?.kind === "reply_created").map(event => event.result?.commentId))
+		.toEqual([final.comments.at(-1)!.id]);
+	expect(events.some(event => event.outcome === "unknown")).toBe(false);
+}, 15_000);
+
 it.each(["loss", "stop"] as const)("settles the live visit after %s without losing the sender notice", async scenario => {
-	const f = await visitFixture("spotlight-wait");
+	const f = await visitFixture("spotlight-wait", 0);
 	const thread = await readThread(kv, f.thread.id);
 	const botId = f.participant.id;
 	const committed = deferred<void>();
@@ -396,10 +415,10 @@ it.each(["loss", "stop"] as const)("settles the live visit after %s without losi
 	if (scenario === "loss") {
 		expect(requests).toHaveLength(2);
 		expect(requests[1]).toEqual(requests[0]);
-		expect(toolReplies[0]?.envelope?.comment?.id).toBe(newId);
+		expect(toolReplies[0]?.result).toMatchObject({ kind: "reply_created", commentId: newId });
 	} else {
 		expect(requests).toHaveLength(1);
-		expect(toolReplies[0]?.envelope).toBeUndefined();
+		expect(toolReplies[0]).toMatchObject({ outcome: "unknown", result: { kind: "outcome_unknown" } });
 		expect(result.results.flat().some(row => row.type === "tick_stopped")).toBe(true);
 	}
 }, 25_000);
