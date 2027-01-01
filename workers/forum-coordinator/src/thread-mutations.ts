@@ -6,14 +6,18 @@ import { kvKeys, retryKvMutation, type D1DatabaseLike, type D1PreparedStatementL
 
 type SqlWrite = { sql: string; bindings: unknown[] };
 type KvWrite = { kind: "put"; key: string; value: string; options?: { expirationTtl?: number } } | { kind: "delete"; key: string };
+type ThreadKvClock = { now: () => number; sleep: (ms: number) => Promise<void> };
 
 export class ThreadKvWriter {
+	private readonly clock: ThreadKvClock;
 	private lastAttempt?: { key: string; at: number };
 
-	constructor(private readonly clock = {
+	constructor(clock: ThreadKvClock = {
 		now: () => Date.now(),
-		sleep: (ms: number) => new Promise<void>(resolve => setTimeout(resolve, ms)),
-	}) {}
+		sleep: ms => new Promise<void>(resolve => setTimeout(resolve, ms)),
+	}) {
+		this.clock = clock;
+	}
 
 	// The object's queue owns this writer across both foreground and recovery
 	// turns. Each thread object publishes one thread key. Remember dispatches
