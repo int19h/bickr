@@ -1,3 +1,5 @@
+import { botEditFields, type OwnerEdit } from "@bickr/shared/owner-edit";
+import { OwnerEditConflict, OwnerEditConflicts, OwnerEditNotice, useOwnerEdit, withSavedEditValue } from "../../components/owner-edit";
 import { isParticipantTimezone } from "@bickr/shared/participant-time";
 import { ParticipantTimeFields } from "../../components/participant-time-fields";
 import { resolveInstructionLocale } from '@bickr/shared/instruction-language';
@@ -16,12 +18,11 @@ import {
 	type ForumSummary,
 	type LanguageTag,
 	type OwnedParticipantDetail,
-	type UpdateBotInput,
 } from "@bickr/shared/model";
 import { effectivePostingSettings } from "@bickr/shared/posting";
 import { defaultTickSettings } from "@bickr/shared/repository";
 import { maxBotPromptLength, maxBotReasoningPrefillLength } from "@bickr/shared/validation";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useState } from "react";
 import { isOpenRouterProviderBaseUrl } from "@bickr/shared/inference-settings";
 import { api } from "../../api";
 import { OpenRouterServerToolFields } from "../../components/openrouter-tool-fields";
@@ -35,20 +36,16 @@ import { toolInputFromDraft } from "../../tool-settings-draft";
 import { Avatar, Confirm, Field, Icon, textValue } from "../../ui";
 import {
 	botEditDraftFromBot,
-	botEditableInferenceSettings,
 	botPromptBudgetRequestKey,
 	maxGeneratedTokensPerRequestDraftValid,
 	savedTickTokenBudget,
 	effectiveIncludeLanguageInSystemPromptDraft,
-	includeLanguageInSystemPromptInputFromDraft,
 	parseBotEditDraft,
-	toolDraftChanged,
 	toolDraftValid,
 	updateBotInputFromEditDraft,
 	type BotEditDraft,
 } from "./bot-drafts";
 import { RuntimeRow } from "./runtime-row";
-import { secondsToMinutes } from "./runtime-utils";
 import { formatExactTokenCount, formatTokenCount } from "./token-usage";
 
 export type PromptBudgetState =
@@ -74,26 +71,31 @@ export function BotEdit({
 	onBack: () => void;
 	onDelete: (bot: BotSummary) => Promise<boolean>;
 	onRelinkClone: (bot: BotSummary) => Promise<boolean | BotSummary | null>;
-	onSave: (botId: string, draft: UpdateBotInput) => Promise<boolean | BotSummary | null>;
+	onSave: (botId: string, edit: OwnerEdit) => Promise<BotSummary | null>;
 	onUnlinkClone: (bot: BotSummary) => Promise<boolean | BotSummary | null>;
 	personalForum: ForumSummary | null;
 	personalForumsLoaded: boolean;
 	world: WorldView | null;
 }) {
-	const serverDraft = useMemo(() => botEditDraftFromBot(bot), [bot]);
-	const serverDraftKey = useMemo(() => JSON.stringify(serverDraft), [serverDraft]);
-	const [draft, setDraft] = useState<BotEditDraft>(() => serverDraft);
-	const draftKey = useMemo(() => JSON.stringify(draft), [draft]);
-	const syncedRef = useRef({ id: bot.id, key: serverDraftKey });
-	const draftKeyRef = useRef(draftKey);
-	draftKeyRef.current = draftKey;
-	const mountedRef = useRef(true);
-	useEffect(() => {
-		mountedRef.current = true;
-		return () => {
-			mountedRef.current = false;
-		};
-	}, []);
+	const linkedClone = Boolean(bot.cloneSource?.linked);
+	const edit = useOwnerEdit<BotSummary, BotEditDraft>({
+		source: bot, fields: botEditFields, fromSource: botEditDraftFromBot,
+		toInput: draft => updateBotInputFromEditDraft(draft, parseBotEditDraft(draft), linkedClone),
+		onSave: body => onSave(bot.id, body),
+		project: source => ({
+			...source, ...source.localOverrides,
+			includeLanguageInSystemPrompt: source.cloneSource?.linked
+				? source.localOverrides?.includeLanguageInSystemPrompt ?? null
+				: source.includeLanguageInSystemPrompt ?? false,
+		}),
+		useSavedValue: (source, path, value) => {
+			const next = withSavedEditValue(source, botEditFields, path, value);
+			return source.localOverrides && Object.hasOwn(source.localOverrides, path.split(".")[0]!)
+				? { ...next, localOverrides: withSavedEditValue(source.localOverrides, botEditFields, path, value) }
+				: next;
+		},
+	});
+	const { draft, setDraft, dirty } = edit;
 	const configurationTarget = {
 		kind: "bot",
 		botId: bot.id,
@@ -105,23 +107,6 @@ export function BotEdit({
 	const [cloneLinkConfirm, setCloneLinkConfirm] = useState<"unlink" | "relink" | null>(null);
 	const [renameOpen, setRenameOpen] = useState(false);
 	const [promptBudget, setPromptBudget] = useState<PromptBudgetState>({ status: "idle" });
-
-	useEffect(() => {
-		if (syncedRef.current.id !== bot.id) {
-			syncedRef.current = { id: bot.id, key: serverDraftKey };
-			setDraft(serverDraft);
-			return;
-		}
-		if (syncedRef.current.key === serverDraftKey) {
-			return;
-		}
-		const hasLocalEdits = draftKeyRef.current !== syncedRef.current.key && draftKeyRef.current !== serverDraftKey;
-		if (hasLocalEdits) {
-			return;
-		}
-		syncedRef.current = { id: bot.id, key: serverDraftKey };
-		setDraft(serverDraft);
-	}, [bot.id, serverDraft, serverDraftKey]);
 
 	const parsedDraft = parseBotEditDraft(draft);
 	const {
@@ -140,15 +125,6 @@ export function BotEdit({
 	const inheritedPostingSettings = bot.inheritedPostingSettings ?? effectivePostingSettings(world?.postingSettings, undefined);
 	const resolvedContextWindowTokens = savedTickTokenBudget(parsedDraft).contextWindowTokens;
 	const maxGeneratedTokensPerRequestValid = maxGeneratedTokensPerRequestDraftValid(parsedDraft);
-	const linkedClone = Boolean(bot.cloneSource?.linked);
-	const savedLanguage = bot.localOverrides ? bot.localOverrides.language : bot.language;
-	const savedIncludeLanguageInSystemPrompt = linkedClone ?
-		bot.localOverrides?.includeLanguageInSystemPrompt ?? null
-	:	bot.includeLanguageInSystemPrompt ?? false;
-	const savedDisplayName = textValue(bot.localOverrides?.displayName ?? bot.displayName);
-	const savedShortBio = textValue(bot.localOverrides?.shortBio ?? bot.shortBio);
-	const savedPrompt = textValue(bot.localOverrides?.prompt ?? bot.prompt ?? "");
-	const savedInferenceSettings = botEditableInferenceSettings(bot);
 	const effectiveDraftLanguage = languageInputValue(draft.language);
 	const draftInstructionLocale = resolveInstructionLocale(draft.instructionLanguage,
 		effectiveDraftLanguage ?? (linkedClone ? bot.cloneSource?.sourceBot?.language ?? bot.language : null),
@@ -183,30 +159,6 @@ export function BotEdit({
 	const promptBudgetError =
 		promptBudget.status === "error" && promptBudget.requestKey === promptBudgetRequestKey ? promptBudget.message : "";
 	const promptBudgetLoading = promptBudget.status === "loading" && promptBudget.requestKey === promptBudgetRequestKey;
-	const dirty =
-		effectiveDraftLanguage !== savedLanguage ||
-		JSON.stringify(draft.instructionLanguage) !== JSON.stringify(bot.instructionLanguage ?? { kind: "auto" }) ||
-		includeLanguageInSystemPromptInputFromDraft(draft.includeLanguageInSystemPrompt, linkedClone) !==
-			savedIncludeLanguageInSystemPrompt ||
-		draft.displayName !== savedDisplayName ||
-		draft.shortBio !== savedShortBio ||
-		draft.prompt !== savedPrompt ||
-		tickIntervalMinutes !== secondsToMinutes(bot.tickSettings.intervalSeconds) ||
-		draft.allowEarlyLogOff !== bot.effectiveTickSettings.allowEarlyLogOff ||
-		contextWindowTokens !== (bot.tickSettings.contextWindowTokens ?? null) ||
-		compactionSummaryPercent !== (bot.tickSettings.compactionSummaryPercent ?? null) ||
-		compactionMaxCharacters !== (bot.tickSettings.compactionMaxCharacters ?? null) ||
-		maxToolCallsPerTick !== (bot.tickSettings.maxToolCallsPerTick ?? null) ||
-		maxSuccessfulToolCallsPerIteration !== (bot.tickSettings.maxSuccessfulToolCallsPerIteration ?? null) ||
-		maxGeneratedTokensPerTick !== (bot.tickSettings.maxGeneratedTokensPerTick ?? null) ||
-		maxGeneratedTokensPerIteration !== (bot.tickSettings.maxGeneratedTokensPerIteration ?? null) ||
-		maxGeneratedTokensPerRequest !== (bot.tickSettings.maxGeneratedTokensPerRequest ?? null) ||
-		threadBodyCharacters !== (bot.postingSettings.threadBodyCharacters ?? null) ||
-		commentBodyCharacters !== (bot.postingSettings.commentBodyCharacters ?? null) ||
-		draft.recurringPromptEnabled !== (savedInferenceSettings.recurringPromptEnabled !== false) ||
-		draft.recurringPrompt !== textValue(savedInferenceSettings.recurringPrompt ?? "") ||
-		toolDraftChanged(draft.tools, bot.toolSettings) ||
-		JSON.stringify(draft.timeSettings) !== JSON.stringify(bot.timeSettings);
 	const valid =
 		(linkedClone || draft.language.trim().length > 0) &&
 		effectiveDraftDisplayName.length > 0 &&
@@ -258,23 +210,6 @@ export function BotEdit({
 			cancelled = true;
 		};
 	}, [bot.id, dirty, promptBudgetRequestKey]);
-
-	function applySavedBotResult(saved: boolean | BotSummary | null, submittedDraftKey: string): void {
-		if (!mountedRef.current || !saved || typeof saved !== "object") {
-			return;
-		}
-		if (saved.id === bot.id && draftKeyRef.current === submittedDraftKey) {
-			const nextDraft = botEditDraftFromBot(saved);
-			syncedRef.current = { id: saved.id, key: JSON.stringify(nextDraft) };
-			setDraft(nextDraft);
-		}
-	}
-
-	async function save(): Promise<void> {
-		const submittedDraftKey = draftKeyRef.current;
-		const saved = await onSave(bot.id, updateBotInputFromEditDraft(draft, parsedDraft, linkedClone));
-		applySavedBotResult(saved, submittedDraftKey);
-	}
 
 	async function computePromptBudget(): Promise<void> {
 		if (
@@ -333,7 +268,7 @@ export function BotEdit({
 		typeof effectiveBaseUrl === "string" ? isOpenRouterProviderBaseUrl(effectiveBaseUrl) : true;
 	const personalForumRenames = personalForum?.handle === bot.handle;
 
-	return (
+	const content = (
 		<div className="main-inner">
 			<div className="page-header">
 				<div className="page-title-block">
@@ -360,12 +295,13 @@ export function BotEdit({
 					<button className="btn ghost" disabled={busy} onClick={onBack} type="button">
 						{dirty ? "Discard" : "Back"}
 					</button>
-					<button className="btn primary" disabled={!dirty || !valid || busy} onClick={() => void save()} type="button">
-						Save changes
+					<button className="btn primary" disabled={!dirty || !valid || busy || edit.pending || edit.blocked} onClick={() => void edit.save()} type="button">
+						{edit.retry ? "Try again" : "Save changes"}
 					</button>
 				</div>
 			</div>
 
+			<OwnerEditNotice notice={edit.notice} />
 			<div className="edit-layout">
 				<div>
 					<BotEditProfileSection
@@ -402,7 +338,7 @@ export function BotEdit({
 							These posting limits apply only to this participant and are not part of its reusable inference configuration.
 						</p>
 						<div className="field-row">
-							<Field help="Blank inherits the world limit." label="Thread body characters">
+							<Field editField="postingSettings.threadBodyCharacters" help="Blank inherits the world limit." label="Thread body characters">
 								<div className="input-suffix">
 									<input
 										className="input"
@@ -419,7 +355,7 @@ export function BotEdit({
 									<span className="suffix">chars</span>
 								</div>
 							</Field>
-							<Field help="Blank inherits the world limit." label="Comment body characters">
+							<Field editField="postingSettings.commentBodyCharacters" help="Blank inherits the world limit." label="Comment body characters">
 								<div className="input-suffix">
 									<input
 										className="input"
@@ -450,7 +386,7 @@ export function BotEdit({
 						</p>
 						<div className="card runtime-card agentic-loop-card">
 							<div className="field-row">
-								<Field
+								<Field editField="tickSettings.contextWindowTokens"
 									help={`Approximate context window for a visit. Higher values preserve more history. Minimum: ${formatExactTokenCount(contextWindowTokensMin)} tokens. Blank uses ${formatExactTokenCount(defaultTickSettings.contextWindowTokens)} tokens.`}
 									label="Context budget"
 								>
@@ -470,7 +406,7 @@ export function BotEdit({
 										<span className="suffix">tokens</span>
 									</div>
 								</Field>
-								<Field help="How often this bot wakes up to act. Stored internally as seconds." label="Tick interval">
+								<Field editField="tickSettings.intervalSeconds" help="How often this bot wakes up to act. Stored internally as seconds." label="Tick interval">
 									<div className="input-suffix">
 										<input
 											className="input"
@@ -487,7 +423,7 @@ export function BotEdit({
 								</Field>
 							</div>
 							<div className="field-row">
-								<Field
+								<Field editField="tickSettings.maxToolCallsPerTick"
 									help="The largest number of provider turns that can request Bickr controls in one tick. Leave blank to use the default."
 									label="Max tool call attempts per tick"
 								>
@@ -504,7 +440,7 @@ export function BotEdit({
 										value={draft.maxToolCallsPerTick}
 									/>
 								</Field>
-								<Field
+								<Field editField="tickSettings.maxGeneratedTokensPerTick"
 									help="Maximum generated tokens produced during a tick before the tick stops. Blank uses the default."
 									label="Max generated tokens per tick"
 								>
@@ -526,7 +462,7 @@ export function BotEdit({
 								</Field>
 							</div>
 							<div className="field-row">
-								<Field
+								<Field editField="tickSettings.maxSuccessfulToolCallsPerIteration"
 									help="Maximum successful control results in an iteration before this participant logs off. Blank uses the default."
 									label="Max successful tool calls per iteration"
 								>
@@ -543,7 +479,7 @@ export function BotEdit({
 										value={draft.maxSuccessfulToolCallsPerIteration}
 									/>
 								</Field>
-								<Field
+								<Field editField="tickSettings.maxGeneratedTokensPerIteration"
 									help="Maximum generated tokens produced during an iteration before this participant logs off. Blank uses the default."
 									label="Max generated tokens per iteration"
 								>
@@ -565,7 +501,7 @@ export function BotEdit({
 								</Field>
 							</div>
 							<div className="field-row">
-								<Field
+								<Field editField="tickSettings.maxGeneratedTokensPerRequest"
 									help={`Maximum tokens that one model reply can generate, reasoning included. The same amount of the context budget stays free for the reply, so it can be at most half of the context budget (${formatExactTokenCount(Math.floor(resolvedContextWindowTokens / 2))} tokens). Blank uses ${formatExactTokenCount(defaultTickSettings.maxGeneratedTokensPerRequest)} tokens.`}
 									label="Max generated tokens per request"
 								>
@@ -587,7 +523,7 @@ export function BotEdit({
 								</Field>
 							</div>
 							<div className="field-row">
-								<Field
+								<Field editField="tickSettings.compactionSummaryPercent"
 									help="Minimum compacted memory size as a percentage of the chat characters being compacted. Blank uses the default."
 									label="Compaction percentage"
 								>
@@ -607,7 +543,7 @@ export function BotEdit({
 										<span className="suffix">%</span>
 									</div>
 								</Field>
-								<Field
+								<Field editField="tickSettings.compactionMaxCharacters"
 									help="Maximum characters retained after a compaction. Blank uses the default."
 									label="Max number of characters after compaction"
 								>
@@ -628,7 +564,7 @@ export function BotEdit({
 									</div>
 								</Field>
 							</div>
-								<Field className="checkbox-help-field" help="If enabled, this participant can use log_off to end a visit before it reaches the control limits.">
+								<Field editField="tickSettings.allowEarlyLogOff" className="checkbox-help-field" help="If enabled, this participant can use log_off to end a visit before it reaches the control limits.">
 								<label className="checkbox-line">
 									<input
 										checked={draft.allowEarlyLogOff}
@@ -640,7 +576,7 @@ export function BotEdit({
 									<span>Allow to log off early</span>
 								</label>
 							</Field>
-							<Field
+							<Field editField="inferenceSettings.recurringPrompt"
 								help="If enabled, Bickr adds this participant's first-person text at the start of each visit. It comes after elapsed time, notifications, and pending owner thoughts. If the field is blank, Bickr uses the default text. The world's recurring prompt comes first when it is enabled. This switch does not turn off the world prompt."
 								label={
 									<span className="field-checkbox-label">
@@ -665,6 +601,7 @@ export function BotEdit({
 									rows={3}
 									value={draft.recurringPrompt}
 								/>
+							<OwnerEditConflict field="inferenceSettings.recurringPromptEnabled" />
 							</Field>
 						</div>
 					</section>
@@ -693,11 +630,13 @@ export function BotEdit({
 							/>
 							<span>Allow this participant to keep private notes</span>
 						</label>
+						<OwnerEditConflict field="toolSettings.bickrNotes.enabled" />
 						<p className="help">You can create, read, edit, and delete notes on this participant's Notes tab. Disabling notes keeps them stored.</p>
 						<label className="check-row">
 							<input checked={draft.tools.planEnabled} disabled={!draft.tools.notesEnabled} onChange={(event) => setDraft((current) => ({ ...current, tools: { ...current.tools, planEnabled: event.target.checked } }))} type="checkbox" />
 							<span>Show the PLAN note at the start of each visit</span>
 						</label>
+						<OwnerEditConflict field="toolSettings.bickrNotes.planEnabled" />
 						<p className="help">PLAN stays stored when you turn it off. The participant cannot see or change it until you turn it on.</p>
 					</section>
 
@@ -796,15 +735,10 @@ export function BotEdit({
 			<RenameHandleModal
 				busy={busy}
 				kind="bot"
+				id={bot.id}
 				routeHelp={(handle) => world ? `bickr.local/w/${world.handle}/u/${handle}` : `u/${handle}`}
 				onClose={() => setRenameOpen(false)}
-				onSave={async (handle) => {
-					const ok = Boolean(await onSave(bot.id, { handle }));
-					if (ok) {
-						setRenameOpen(false);
-					}
-					return ok;
-				}}
+				onSave={(body) => onSave(bot.id, body)}
 				open={renameOpen}
 				oldHandle={bot.handle}
 				warning={
@@ -850,9 +784,8 @@ export function BotEdit({
 				danger={cloneLinkConfirm === "unlink"}
 				onClose={() => setCloneLinkConfirm(null)}
 				onConfirm={() => {
-					const submittedDraftKey = draftKeyRef.current;
 					void (cloneLinkConfirm === "unlink" ? onUnlinkClone(bot) : onRelinkClone(bot)).then((saved) => {
-						applySavedBotResult(saved, submittedDraftKey);
+						if (saved && typeof saved === "object") edit.receive(saved);
 					});
 				}}
 				open={cloneLinkConfirm !== null}
@@ -860,6 +793,7 @@ export function BotEdit({
 			/>
 		</div>
 	);
+	return <OwnerEditConflicts.Provider value={edit.conflicts}>{content}</OwnerEditConflicts.Provider>;
 }
 
 export function BotEditProfileSection({
@@ -892,7 +826,7 @@ export function BotEditProfileSection({
 			</div>
 			<div className="field-stack">
 				<div className="field-row">
-					<Field label="Display name">
+					<Field editField="displayName" label="Display name">
 						<input
 							className="input"
 							{...textProps}
@@ -942,7 +876,7 @@ export function BotEditProfileSection({
 					/>
 					<InstructionLanguageField linkedClone={linkedClone} onChange={(instructionLanguage) => setDraft((current) => ({ ...current, instructionLanguage }))} value={draft.instructionLanguage} />
 				</div>
-				<Field hint={linkedClone ? "blank inherits source" : "required"} label="Short bio">
+				<Field editField="shortBio" hint={linkedClone ? "blank inherits source" : "required"} label="Short bio">
 					<textarea
 						className="textarea short-bio-editor"
 						{...textProps}
@@ -990,7 +924,7 @@ export function BotEditPromptSection({
 					{draft.prompt.length.toLocaleString()} / {maxBotPromptLength.toLocaleString()} chars
 				</span>
 			</div>
-			<Field>
+			<Field editField="prompt">
 				<textarea
 					className="textarea prompt-editor"
 					{...textProps}

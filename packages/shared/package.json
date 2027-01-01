@@ -57,6 +57,8 @@
 		"./notification-source-deletes": "./src/notification-source-deletes.ts",
 		"./openrouter-model-capabilities": "./src/openrouter-model-capabilities.ts",
 		"./openrouter-model-tool-support": "./src/openrouter-model-tool-support.ts",
+		"./owner-edit": "./src/owner-edit.ts",
+		"./owner-edit-server": "./src/owner-edit-server.ts",
 		"./owner-world-mutation": "./src/owner-world-mutation.ts",
 		"./personal-forum-description-sweep": "./src/personal-forum-description-sweep.ts",
 		"./personal-forums": "./src/personal-forums.ts",

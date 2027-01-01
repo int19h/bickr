@@ -1,3 +1,4 @@
+import type { OwnerEdit } from "@bickr/shared/owner-edit";
 import { useEffect, useMemo, useState } from "react";
 import type {
 	BotGroupListMember,
@@ -7,7 +8,6 @@ import type {
 	HumanNotificationReadAnchor,
 	HumanNotificationReadScope,
 	BotListItem,
-	UpdateForumInput,
 	WorldActivityFeed,
 } from "@bickr/shared/model";
 import { ParticipantListNotice } from "../../components/participant-list-notice";
@@ -133,7 +133,7 @@ export function WorldDetail({
 	onToggleSubscription: (target: SubscriptionTarget, active: boolean) => Promise<void>;
 	onRemoveBotGroupMember: (world: WorldView, group: ParticipantGroup, bot: BotGroupListMember) => Promise<boolean>;
 	onUpdateBotGroupTitle: (world: WorldView, group: ParticipantGroup, customTitle: string | null) => Promise<boolean>;
-	onUpdateForum: (forum: ForumSummary, input: UpdateForumInput) => Promise<boolean>;
+	onUpdateForum: (forum: ForumSummary, edit: OwnerEdit) => Promise<ForumSummary | null>;
 	subscribed: boolean;
 	tab: WorldTab;
 	world: WorldView;
@@ -525,7 +525,11 @@ export function WorldDetail({
 				busy={busy}
 				forum={editingForum}
 				onClose={() => setEditingForum(null)}
-				onSave={(forum, input) => onUpdateForum(forum, input)}
+				onSave={async (forum, input) => {
+					const saved = await onUpdateForum(forum, input);
+					if (saved) setEditingForum(current => current?.id === saved.id ? saved : current);
+					return saved;
+				}}
 				world={world}
 			/>
 

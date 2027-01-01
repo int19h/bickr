@@ -305,6 +305,15 @@ function requiredEntityLanguage(value: unknown, label: string): LanguageTag {
 	return parseLanguageTag(value, label);
 }
 
+function updateTextLanguage(
+	language: LanguageTag | null | undefined,
+	label: string,
+	context?: { language: LanguageTag | null },
+): LanguageTag | null {
+	if (context) return language === undefined ? context.language : language;
+	return language ?? requiredEntityLanguage(language, label);
+}
+
 function localizedRequiredText(value: unknown, label: string, maxLength: number, lang: LanguageTag | null): LocalizedText {
 	return localizedText(requiredHumanText(value, label, maxLength, lang), lang);
 }
@@ -407,7 +416,7 @@ export function parseCreateWorldInput(input: unknown): CreateWorldInput {
 	};
 }
 
-export function parseUpdateWorldInput(input: unknown): UpdateWorldInput {
+export function parseUpdateWorldInput(input: unknown, textContext?: { language: LanguageTag | null }): UpdateWorldInput {
 	const record = asRecord(input);
 	const update: UpdateWorldInput = {};
 	const language = parseOptionalNullableLanguageTag(record.language, "World language");
@@ -418,22 +427,22 @@ export function parseUpdateWorldInput(input: unknown): UpdateWorldInput {
 		update.language = language;
 	}
 	if (record.name !== undefined) {
-		const textLanguage = language ?? requiredEntityLanguage(record.language, "World language");
+		const textLanguage = updateTextLanguage(language, "World language", textContext);
 		update.name = localizedRequiredText(record.name, "World name", 80, textLanguage);
 	}
 	if (record.description !== undefined) {
-		const textLanguage = language ?? requiredEntityLanguage(record.language, "World language");
+		const textLanguage = updateTextLanguage(language, "World language", textContext);
 		update.description = localizedRequiredText(record.description, "World description", 500, textLanguage);
 	}
 	if (record.prompt !== undefined) {
-		const textLanguage = language ?? requiredEntityLanguage(record.language, "World language");
+		const textLanguage = updateTextLanguage(language, "World language", textContext);
 		update.prompt = localizedOptionalTextPreservingEmpty(record.prompt, "World prompt", maxWorldPromptLength, textLanguage) ?? localizedText("", textLanguage);
 	}
 	if (record.recurringPromptEnabled !== undefined) {
 		update.recurringPromptEnabled = requiredBoolean(record.recurringPromptEnabled, "World recurring prompt enabled");
 	}
 	if (record.recurringPrompt !== undefined) {
-		const textLanguage = language ?? requiredEntityLanguage(record.language, "World language");
+		const textLanguage = updateTextLanguage(language, "World language", textContext);
 		update.recurringPrompt =
 			localizedOptionalTextPreservingEmpty(
 				record.recurringPrompt,
@@ -447,7 +456,7 @@ export function parseUpdateWorldInput(input: unknown): UpdateWorldInput {
 		update.imageGeneration = imageGeneration === null ? null : parseImageGenerationSettings(imageGeneration, language ?? null);
 	}
 	if (record.initialBotNotification !== undefined) {
-		const textLanguage = language ?? requiredEntityLanguage(record.language, "World language");
+		const textLanguage = updateTextLanguage(language, "World language", textContext);
 		update.initialBotNotification = localizedRequiredText(
 			record.initialBotNotification,
 			"Initial bot notification",
@@ -479,7 +488,7 @@ export function parseCreateForumInput(input: unknown): CreateForumInput {
 	};
 }
 
-export function parseUpdateForumInput(input: unknown): UpdateForumInput {
+export function parseUpdateForumInput(input: unknown, textContext?: { language: LanguageTag | null }): UpdateForumInput {
 	const record = asRecord(input);
 	const update: UpdateForumInput = {};
 	const language = parseOptionalNullableLanguageTag(record.language, "Forum language");
@@ -490,7 +499,7 @@ export function parseUpdateForumInput(input: unknown): UpdateForumInput {
 		update.language = language;
 	}
 	if (record.description !== undefined) {
-		const textLanguage = language ?? requiredEntityLanguage(record.language, "Forum language");
+		const textLanguage = updateTextLanguage(language, "Forum language", textContext);
 		update.description = localizedRequiredText(record.description, "Forum description", 500, textLanguage);
 	}
 	if (record.threadSettings !== undefined) {
@@ -592,7 +601,7 @@ export function parseAddBotGroupMembersInput(input: unknown): AddBotGroupMembers
 	return { botIds };
 }
 
-function instructionLanguagePreference(value: unknown) {
+export function instructionLanguagePreference(value: unknown) {
 	try { return parseInstructionLanguagePreference(value); }
 	catch (error) {
 		if (error instanceof InvalidInstructionLanguagePreferenceError) throw new InputError(error.message);
@@ -645,7 +654,7 @@ export function parseCreateBotInput(input: unknown): CreateBotInput {
 	};
 }
 
-export function parseUpdateBotInput(input: unknown): UpdateBotInput {
+export function parseUpdateBotInput(input: unknown, textContext?: { language: LanguageTag | null }): UpdateBotInput {
 	const record = asRecord(input);
 	const update: UpdateBotInput = {};
 	if (record.timeSettings !== undefined) update.timeSettings = parseParticipantTimeSettings(record.timeSettings);
@@ -657,12 +666,13 @@ export function parseUpdateBotInput(input: unknown): UpdateBotInput {
 		:	parseNullableBoolean(record.includeLanguageInSystemPrompt, "includeLanguageInSystemPrompt");
 	const handle = record.handle === undefined ? undefined : normalizeHandle(record.handle);
 	const hasTextUpdate = record.displayName !== undefined || record.name !== undefined || record.shortBio !== undefined || record.prompt !== undefined;
-	const textLanguage = hasTextUpdate ? language === undefined ? requiredEntityLanguage(record.language, "Bot language") : language : null;
+	const textLanguage = hasTextUpdate ? textContext ? language === undefined ? textContext.language : language
+		: language === undefined ? requiredEntityLanguage(record.language, "Bot language") : language : null;
 	const displayName = optionalHumanTextPreservingEmpty(record.displayName ?? record.name, "Bot name", 80, textLanguage);
 	const shortBio = optionalHumanTextPreservingEmpty(record.shortBio, "Short bio", maxBotShortBioLength, textLanguage);
 	const prompt = optionalHumanTextPreservingEmpty(record.prompt, "Prompt", maxBotPromptLength, textLanguage);
 	const inferenceSettings =
-		record.inferenceSettings === undefined ? undefined : parseInferenceSettings(record.inferenceSettings, language ?? null);
+		record.inferenceSettings === undefined ? undefined : parseInferenceSettings(record.inferenceSettings, language === undefined ? textContext?.language ?? null : language);
 	const toolSettings = record.toolSettings === undefined ? undefined : parseToolSettings(record.toolSettings);
 	const postingSettings =
 		record.postingSettings === undefined ? undefined : parsePostingSettings(record.postingSettings, defaultPostingSettings);
@@ -733,17 +743,17 @@ export function parseBotContextBudgetInput(input: unknown): BotContextBudgetInpu
 	};
 }
 
-export function parseUpdateUserProfileInput(input: unknown): UpdateUserProfileInput {
+export function parseUpdateUserProfileInput(input: unknown, textContext?: { language: LanguageTag | null }): UpdateUserProfileInput {
 	const record = asRecord(input);
 	const update: UpdateUserProfileInput = {};
 	const language = parseOptionalNullableLanguageTag(record.language, "Profile language");
 	const handle = record.handle === undefined ? undefined : normalizeHandle(record.handle);
 	const hasTextUpdate = record.displayName !== undefined || record.name !== undefined;
-	const textLanguage = hasTextUpdate ? language ?? requiredEntityLanguage(record.language, "Profile language") : null;
+	const textLanguage = hasTextUpdate ? updateTextLanguage(language, "Profile language", textContext) : null;
 	const displayName = optionalHumanText(record.displayName ?? record.name, "Display name", 80, textLanguage);
 	const uiLocale = record.uiLocale === undefined ? undefined : parseUiLocalePreference(record.uiLocale);
 	const inferenceSettings =
-		record.inferenceSettings === undefined ? undefined : parseInferenceSettings(record.inferenceSettings, language ?? null);
+		record.inferenceSettings === undefined ? undefined : parseInferenceSettings(record.inferenceSettings, language === undefined ? textContext?.language ?? null : language);
 
 	if (record.avatarUrl !== undefined) {
 		throw new InputError("Profile avatars are managed through the profile avatar endpoints.");

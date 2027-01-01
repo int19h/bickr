@@ -1,3 +1,4 @@
+import { OwnerEditConflict } from "./components/owner-edit";
 import { createContext, useId, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { localizedTextString, type AvatarCrop, type LocalizedText } from "@bickr/shared/model";
@@ -168,6 +169,7 @@ export function Modal({
 export function Field({
 	children,
 	className,
+	editField,
 	help,
 	hint,
 	htmlFor,
@@ -176,6 +178,7 @@ export function Field({
 }: {
 	children: ReactNode;
 	className?: string;
+	editField?: string;
 	help?: ReactNode;
 	hint?: string;
 	htmlFor?: string;
@@ -201,6 +204,7 @@ export function Field({
 				</label>
 			) : null}
 			{children}
+			{editField && <OwnerEditConflict field={editField} />}
 			{help && <div className="help">{help}</div>}
 		</div>
 	);

@@ -38,6 +38,9 @@ import {
 	lifecycleIdempotencyKey,
 	nextLifecycleAlarmAt,
 } from '@bickr/shared/entity-lifecycle';
+import { personalForumDescription, type PersonalForumProfileUpdate } from '@bickr/shared/personal-forums';
+import { botEditFields, isOwnerEdit, parseOwnerEdit, profileEditFields, worldEditFields } from '@bickr/shared/owner-edit';
+import { compareAndApplyOwnerEdit, currentEditDocument, requireEditTarget } from '@bickr/shared/owner-edit-server';
 import { makeId } from '@bickr/shared/ids';
 import { json } from '@bickr/shared/http';
 import { type ObjectIndexConvergenceTask, repairOwnedObjectIndex, runObjectIndexConvergenceBatch } from '@bickr/shared/index-repair';
@@ -127,7 +130,7 @@ import {
 	runInferenceProviderDefaultBarrierSweepStep,
 } from '@bickr/shared/inference-configuration-migration';
 import { botServiceIssue } from '@bickr/shared/bot-service-issues';
-import { addInternalServiceAuthHeader, internalServiceUrl, isTrustedInternalServiceRequest } from '@bickr/shared/internal-service';
+import { addInternalServiceAuthHeader, decodeInternalServiceResponse, internalServiceUrl, isTrustedInternalServiceRequest } from '@bickr/shared/internal-service';
 import { isExplicitMaintenanceRequest, mutationMaintenanceResponse, readMaintenanceState } from '@bickr/shared/maintenance';
 import {
 	botByHandle,
@@ -1066,21 +1069,30 @@ const agentRuntimeRouteHandlers: Record<AgentRuntimeHandlerRouteId, AgentRuntime
         },
 	'update-profile': async (context) => {
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
-			const input = parseUpdateUserProfileInput(await readJsonBody(context.request));
+			const body = await readJsonBody(context.request);
+			const edit = isOwnerEdit(body) ? parseOwnerEdit(body, profileEditFields, { allowEmpty: true }) : null;
+			const legacyInput = edit ? null : parseUpdateUserProfileInput(body);
+			const currentUser = await currentEditDocument(context.env.BICKR_D1, () => userById(context.env.BICKR_KV, userId));
+			const version = await inferenceGraphReadVersion(context.env.BICKR_D1, userId);
+			const translationState = version.cutoverVersion !== 0 ? await translationInferenceState(context.env.BICKR_D1, userId) : null;
+			let enabled = translationState?.kind === 'canonical'
+				? translationState.enabled
+				: Boolean(currentUser.inferenceSettings?.translation?.enabled);
+			const editableProfile = {
+				...currentUser,
+				inferenceSettings: { translation: { enabled, prompt: currentUser.inferenceSettings?.translation?.prompt } },
+			};
+			const input = legacyInput ?? compareAndApplyOwnerEdit(edit!, profileEditFields, editableProfile, parseUpdateUserProfileInput);
+			if (edit && !currentUser.profileCompletedAt && !input.displayName && !currentUser.displayName.text.trim()) {
+				throw new InputError('Display name is required.');
+			}
 			const compatibilityFieldMask = input.inferenceSettings === undefined ? null : legacyInferenceCompatibilityFieldMask(input.inferenceSettings);
 			// A null translation request disables the role. Its provider fields are
 			// cleared internally rather than submitted as obsolete configuration.
 			if (input.inferenceSettings?.translation === null && compatibilityFieldMask) compatibilityFieldMask.translationFields = [];
 			if (compatibilityFieldMask) await assertLegacyInferenceWriteSupported(context.env.BICKR_D1, userId, compatibilityFieldMask);
-			const version = await inferenceGraphReadVersion(context.env.BICKR_D1, userId);
 			const translationPatch = input.inferenceSettings?.translation;
-			let currentUser: Awaited<ReturnType<typeof userById>> | null = null;
-			if (version.cutoverVersion !== 0) {
-				currentUser = await userById(context.env.BICKR_KV, userId);
-				const state = await translationInferenceState(context.env.BICKR_D1, userId);
-				let enabled = state.kind === 'canonical'
-					? state.enabled
-					: Boolean(currentUser.inferenceSettings?.translation?.enabled);
+			if (translationState) {
 				const requestedEnabled = translationPatch === null
 					? false
 					: translationPatch?.enabled;
@@ -1101,10 +1113,11 @@ const agentRuntimeRouteHandlers: Record<AgentRuntimeHandlerRouteId, AgentRuntime
 				}
 			}
 			if (compatibilityFieldMask) {
-				const current = currentUser ?? await userById(context.env.BICKR_KV, userId);
-				await prepareLegacyInferenceCompatibilityWrite(context, userId, 'account', userId, current.revision, compatibilityFieldMask);
+				await prepareLegacyInferenceCompatibilityWrite(context, userId, 'account', userId, currentUser.revision, compatibilityFieldMask);
 			}
-			const profile = await updateUserProfile(context.env.BICKR_KV, context.env.BICKR_D1, userId, input);
+			const profile = edit && currentUser.profileCompletedAt && Object.keys(input).length === 0
+				? userProfile(currentUser, await listUserAuthIdentities(context.env.BICKR_D1, userId))
+				: await updateUserProfile(context.env.BICKR_KV, context.env.BICKR_D1, userId, input, undefined, currentUser);
 			if (compatibilityFieldMask) await resumePendingLegacyInferenceCompatibilityWrite(context, userId);
 			const annotation = await canonicalTranslationInferenceAnnotation(
 				context.env.BICKR_D1,
@@ -1290,7 +1303,14 @@ const agentRuntimeRouteHandlers: Record<AgentRuntimeHandlerRouteId, AgentRuntime
 			const userId = requireUserMatch(context.request, decodeURIComponent(context.match[1] ?? ''));
 			const worldHandle = normalizeHandle(decodeURIComponent(context.match[2] ?? ''));
 			const expectedWorldId = new URL(context.request.url).searchParams.get('expectedWorldId')?.trim() || null;
-				const input = parseUpdateWorldInput(await readJsonBody(context.request));
+				const body = await readJsonBody(context.request);
+				if (isOwnerEdit(body)) {
+					const input = parseOwnerEdit(body, worldEditFields);
+					if (expectedWorldId) requireEditTarget(input.id, expectedWorldId);
+					const result = await requestOwnerWorldMutation(context, input.id, userId, { kind: 'world_update', worldHandle, input });
+					return ok({ world: requiredWorldMutationResult(result), coordinator: context.objectId });
+				}
+				const input = parseUpdateWorldInput(body);
 				const world = await worldForUpdateMutation(context, worldHandle, input.handle);
 				if (expectedWorldId && world.id !== expectedWorldId) {
 					throw new RepositoryError('conflict', 'World handle now refers to a different world.', 409);
@@ -1439,37 +1459,44 @@ const agentRuntimeRouteHandlers: Record<AgentRuntimeHandlerRouteId, AgentRuntime
 				if (current.ownerUserId !== userId) throw new RepositoryError('forbidden', "Only this participant's owner can update it.", 403);
 				if (current.revision !== revision) return new Response(null, { status: 412 });
 			}
-				const input = parseUpdateBotInput(await readJsonBody(context.request));
-				const updatedAt = new Date().toISOString();
-				const compatibilityFieldMask = input.inferenceSettings === undefined
-					? null
-					: legacyInferenceCompatibilityFieldMask(input.inferenceSettings);
-				if (compatibilityFieldMask) {
-					const current = await rawBotById(context.env.BICKR_KV, context.env.BICKR_D1, botId);
-					await prepareLegacyInferenceCompatibilityWrite(context, userId, 'bot', botId, current.revision, compatibilityFieldMask);
-				}
-				const bot = await updateBot(context.env.BICKR_KV, context.env.BICKR_D1, botId, userId, input, updatedAt);
+			const body = await readJsonBody(context.request);
+			const input = isOwnerEdit(body) ? parseOwnerEdit(body, botEditFields) : parseUpdateBotInput(body);
+			if (isOwnerEdit(input)) requireEditTarget(botId, input.id);
+			const updatedAt = new Date().toISOString();
+			const compatibilityFieldMask = !isOwnerEdit(input) && input.inferenceSettings !== undefined
+				? legacyInferenceCompatibilityFieldMask(input.inferenceSettings)
+				: null;
+			const pending: { task?: PersonalForumConvergenceTask } = {};
+			const bot = await updateBot(context.env.BICKR_KV, context.env.BICKR_D1, botId, userId, input, updatedAt, {
+				checkCurrent: expectedRevision === null,
+				prepareCompatibility: compatibilityFieldMask
+					? revision => prepareLegacyInferenceCompatibilityWrite(context, userId, 'bot', botId, revision, compatibilityFieldMask)
+					: undefined,
+				stagePersonalForumProfile: async (forumId, profile) => {
+					await runPendingUserBotsConvergenceTask(context.env, context.coordinator);
+					pending.task = { kind: 'object_index_convergence', scope: { kind: 'forum', forumId }, updatedAt, profile };
+					if (context.coordinator.storage) {
+						// Arm recovery before the batch can commit a new forum handle.
+						await context.coordinator.storage.setAlarm(Date.now() + userBotsConvergenceAlarmDelayMs);
+						await context.coordinator.storage.put(userBotsConvergenceTaskStorageKey, pending.task);
+					}
+				},
+			});
 			let affectedBots: Awaited<ReturnType<typeof refreshLinkedCloneIndexes>>;
 			try {
 				if (compatibilityFieldMask) await resumePendingLegacyInferenceCompatibilityWrite(context, userId);
+				if (pending.task) {
+					const { profile: _profile, ...scopeTask } = pending.task;
+					await syncPersonalForumProfile(context.env, pending.task);
+					if (context.coordinator.storage) {
+						await context.coordinator.storage.put(userBotsConvergenceTaskStorageKey, scopeTask);
+					} else {
+						await runObjectIndexConvergenceBatch(accountIndexRepairEnvironment(context.env, userId), pending.task);
+					}
+				}
 				await upsertBotVector(context.env, bot);
 				affectedBots = await refreshLinkedCloneIndexes(context.env.BICKR_KV, context.env.BICKR_D1, bot.id);
 				await Promise.all(affectedBots.map((affectedBot) => upsertBotVector(context.env, affectedBot)));
-				const personalForum = await context.env.BICKR_D1.prepare(
-					`SELECT forum_id AS id
-								 FROM forums_index
-								 WHERE personal_bot_id = ? AND deleted_at IS NULL
-								 LIMIT 1`,
-				)
-					.bind(bot.id)
-					.first<{ id: string }>();
-				if (personalForum) {
-					await startUserBotsConvergenceTask(context.env, context.coordinator, {
-						kind: 'object_index_convergence',
-						scope: { kind: 'forum', forumId: personalForum.id },
-						updatedAt,
-					});
-				}
 			} catch (error) {
 				console.error('Participant update committed, but follow-up step failed', error);
 				throw new RepositoryError(
@@ -2414,19 +2441,38 @@ async function handleAgentRuntimeRequestExclusive(
 	}
 }
 
-async function startUserBotsConvergenceTask(
-	env: Pick<Env, 'AI' | 'BICKR_D1' | 'BICKR_KV' | 'BICKR_SEARCH_VECTORIZE'> & Partial<Pick<Env, 'FORUM_COORDINATOR_SERVICE' | 'INTERNAL_SERVICE_SECRET'>>,
-	coordinator: UserBotsCoordinatorContext,
-	task: ObjectIndexConvergenceTask,
+type PersonalForumConvergenceTask = ObjectIndexConvergenceTask & {
+	scope: { kind: 'forum'; forumId: string };
+	profile: PersonalForumProfileUpdate;
+};
+
+async function syncPersonalForumProfile(
+	env: Pick<Env, 'BICKR_D1'> & Partial<Pick<Env, 'FORUM_COORDINATOR_SERVICE' | 'INTERNAL_SERVICE_SECRET'>>,
+	task: PersonalForumConvergenceTask,
 ): Promise<void> {
-	if (coordinator.storage) {
-		await coordinator.storage.put(userBotsConvergenceTaskStorageKey, task);
-		// Persist and arm before any external repair work. If this object is
-		// evicted, the alarm resumes from the task's last committed cursor.
-		await coordinator.storage.setAlarm(Date.now() + userBotsConvergenceAlarmDelayMs);
-		return;
-	}
-	await runObjectIndexConvergenceBatch(accountIndexRepairEnvironment(env, coordinator.ownerUserId), task);
+	const { botId, previous, next } = task.profile;
+	// The staged profile survives a failed batch too. Only project a committed profile.
+	const committed = await env.BICKR_D1.prepare(
+		`SELECT 1 FROM bots_index WHERE bot_id = ? AND handle = ? AND language IS ?
+		 AND display_name = ? AND deleted_at IS NULL LIMIT 1`,
+	).bind(botId, next.handle, next.language, next.displayName.text).first();
+	if (!committed) return;
+	if (!env.FORUM_COORDINATOR_SERVICE) throw new RepositoryError('server_error', 'Forum coordinator is unavailable.', 503);
+	const headers = new Headers({ 'content-type': 'application/json' });
+	addInternalServiceAuthHeader(headers, env.INTERNAL_SERVICE_SECRET);
+	const response = await env.FORUM_COORDINATOR_SERVICE.fetch(new Request(
+		internalServiceUrl(`/forums/${encodeURIComponent(task.scope.forumId)}/participant-profile`),
+		{
+			method: 'POST', headers, body: JSON.stringify({
+				botId,
+				previous: { language: previous.language, description: personalForumDescription(previous) },
+				next: { language: next.language, description: personalForumDescription(next) },
+			}),
+		},
+	));
+	await decodeInternalServiceResponse(response, 'Personal forum profile update failed.', {
+		parseData: data => data === true ? true : null,
+	});
 }
 
 export async function runPendingUserBotsConvergenceTask(
@@ -2438,11 +2484,17 @@ export async function runPendingUserBotsConvergenceTask(
 		maxRepairsPerRun?: number;
 	} = {},
 ): Promise<boolean> {
-	const task = await coordinator.storage?.get<ObjectIndexConvergenceTask>(userBotsConvergenceTaskStorageKey);
+	const task = await coordinator.storage?.get<ObjectIndexConvergenceTask | PersonalForumConvergenceTask>(userBotsConvergenceTaskStorageKey);
 	if (!task) {
 		return false;
 	}
-	const next = await runObjectIndexConvergenceBatch(accountIndexRepairEnvironment(env, coordinator.ownerUserId), task, options);
+	let scopeTask: ObjectIndexConvergenceTask = task;
+	if ('profile' in task) {
+		await syncPersonalForumProfile(env, task);
+		const { profile: _profile, ...rest } = task;
+		scopeTask = rest;
+	}
+	const next = await runObjectIndexConvergenceBatch(accountIndexRepairEnvironment(env, coordinator.ownerUserId), scopeTask, options);
 	if (next) {
 		await coordinator.storage?.put(userBotsConvergenceTaskStorageKey, next);
 	} else {

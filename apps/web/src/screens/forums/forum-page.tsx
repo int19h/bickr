@@ -1,3 +1,4 @@
+import type { OwnerEdit } from "@bickr/shared/owner-edit";
 import type { ParticipantListRead } from "../../participant-list-read";
 import { hotWindowCap } from "@bickr/shared/bounded-search";
 import { hotThreadWindowDays } from "@bickr/shared/content-limits";
@@ -8,7 +9,6 @@ import {
 	type OwnedBotListItem,
 	type ForumSummary,
 	type ThreadSummary,
-	type UpdateForumInput,
 } from "@bickr/shared/model";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { api } from "../../api";
@@ -125,7 +125,7 @@ function ForumPageContent({
 	onReference: OpenReference;
 	onRefresh: (options?: ForumThreadRefreshOptions) => Promise<ThreadSummary[]>;
 	onToggleSubscription: (target: SubscriptionTarget, active: boolean) => Promise<void>;
-	onUpdateForum: (forum: ForumSummary, input: UpdateForumInput) => Promise<boolean>;
+	onUpdateForum: (forum: ForumSummary, edit: OwnerEdit) => Promise<ForumSummary | null>;
 	ownedBots: OwnedBotListItem[];
 	ownedBotsRead: ParticipantListRead;
 	onReadOwnedBots: () => Promise<OwnedBotListItem[] | null>;

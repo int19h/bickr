@@ -1,3 +1,4 @@
+import type { OwnerEdit } from "@bickr/shared/owner-edit";
 import { act, StrictMode } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -608,11 +609,12 @@ describe("App minimal public-fields regressions (round 2)", () => {
 				return new Promise<Response>((resolve) => pendingOwnedWorlds.push(resolve));
 			}
 			if (init?.method === "PATCH" && url.pathname === "/api/worlds/primary") {
-				const body = JSON.parse(String(init.body ?? "{}")) as { handle?: string; description?: { lang: LanguageTag | null; text: string } };
+				const { changes } = JSON.parse(String(init.body)) as OwnerEdit;
+				expect(changes).toEqual({ handle: "changed", description: "Saved description." });
 				return Promise.resolve(okJson({
 					world: makeWorld({
-						handle: body.handle ?? primary.handle,
-						description: body.description ?? primary.description,
+						handle: typeof changes.handle === "string" ? changes.handle : primary.handle,
+						description: typeof changes.description === "string" ? localizedText(changes.description, en) : primary.description,
 					}),
 				}));
 			}
@@ -979,8 +981,9 @@ describe("App minimal public-fields regressions (round 2)", () => {
 				return Promise.resolve(okJson({ world: currentWorld }));
 			}
 			if (init?.method === "PATCH" && url.pathname === "/api/worlds/primary") {
-				const body = JSON.parse(String(init.body ?? "{}")) as { description?: { lang: LanguageTag | null; text: string } };
-				const saved = makeWorld({ ...currentWorld, description: body.description ?? currentWorld.description });
+				const { changes } = JSON.parse(String(init.body)) as OwnerEdit;
+				const saved = makeWorld({ ...currentWorld, description: typeof changes.description === "string"
+					? localizedText(changes.description, en) : currentWorld.description });
 				if (holdWorldPatch) {
 					return new Promise<Response>((resolve) => pendingWorldPatches.push(() => {
 						currentWorld = saved;
@@ -1165,14 +1168,14 @@ describe("App minimal public-fields regressions (round 2)", () => {
 			if (url.pathname === "/api/worlds") return Promise.resolve(okJson({ worlds: [publicWorldListSummary(currentWorld, { forumCount: 0, botCount: 1 })] }));
 			if (url.pathname === `/api/me/worlds/${currentWorld.id}`) return Promise.resolve(okJson({ world: currentWorld }));
 			if (init?.method === "PATCH" && url.pathname === "/api/worlds/primary") {
-				const body = JSON.parse(String(init.body ?? "{}")) as { description?: { lang: LanguageTag | null; text: string } };
-				const trimmed = body.description ? { lang: body.description.lang, text: body.description.text.trim() } : currentWorld.description;
+				const { changes } = JSON.parse(String(init.body)) as OwnerEdit;
+				const trimmed = typeof changes.description === "string" ? localizedText(changes.description.trim(), en) : currentWorld.description;
 				currentWorld = makeWorld({ ...currentWorld, description: trimmed });
 				return Promise.resolve(okJson({ world: currentWorld }));
 			}
 			if (init?.method === "PATCH" && url.pathname === `/api/me/bots/${currentBot.id}`) {
-				const body = JSON.parse(String(init.body ?? "{}")) as { shortBio?: { lang: LanguageTag | null; text: string } };
-				const trimmed = body.shortBio ? { lang: body.shortBio.lang, text: body.shortBio.text.trim() } : currentBot.shortBio;
+				const { changes } = JSON.parse(String(init.body)) as OwnerEdit;
+				const trimmed = typeof changes.shortBio === "string" ? localizedText(changes.shortBio.trim(), en) : currentBot.shortBio;
 				currentBot = makeBot({ ...currentBot, shortBio: trimmed });
 				return Promise.resolve(okJson({ bot: currentBot }));
 			}
@@ -1598,6 +1601,7 @@ describe("participant detail visits", () => {
 		routes.set("GET /api/worlds/primary/bots", () => okJson({ bots: [publicParticipantSummary(saved)], worldId: primary.id }));
 		await patch.resolve(okJson({ bot: saved, affectedBots: [] }));
 		if (!listFirst) await lists();
+		await waitForUi(() => findButton(box, "Save changes")?.disabled === false);
 		expect(textareaWith("Typed during save")).toBeDefined();
 		expect(findButton(box, "Save changes")?.disabled).toBe(false);
 		expect(requests.filter((request) => request === `PATCH ${scoutDetailPath}`)).toHaveLength(1);
@@ -1607,7 +1611,94 @@ describe("participant detail visits", () => {
 		expect(box.textContent).not.toContain("Owned bio.");
 		expect(requests.filter((request) => request === "GET /api/worlds/primary/bots?view=list")).toHaveLength(worldReads);
 		await navigateTo("/me/bots");
+		await waitForUi(() => Boolean(box.querySelector(".bot-table-row")?.textContent?.includes("Saved Scout name")));
 		expect(box.querySelector(".bot-table-row")?.textContent).toContain("Saved Scout name");
+	});
+
+	it("shows only conflicting participant fields and checks the shown value on the next save", async () => {
+		const { routes, scout } = participantFixture();
+		const attempts: OwnerEdit[] = [];
+		const initial = scout.shortBio.text;
+		routes.set(`PATCH ${scoutDetailPath}`, init => {
+			attempts.push(JSON.parse(String(init?.body)));
+			const shortBio = attempts.length === 1 ? "Another tab's bio" : "A third version";
+			return Response.json({
+				ok: false, error: "conflict", message: "Changed",
+				details: { editCause: "changed", editConflicts: { shortBio } },
+			}, { status: 409 });
+		});
+		await openApp(scoutEditPath);
+		await waitForUi(() => Boolean(textareaWith(initial)));
+		await setControlValue(textareaWith(initial)!, "My bio");
+		await click("Save changes");
+		expect(box.querySelector(".owner-edit-notice")?.textContent).toBe("A newer version is saved. Your edits are still here. To keep yours, save again.");
+		expect(box.querySelector(".owner-edit-conflict output")?.textContent).toBe("Another tab's bio");
+		expect(textareaWith("My bio")).toBeDefined();
+		await click("Save changes");
+		expect(attempts.map(attempt => attempt.expected)).toEqual([{ shortBio: initial }, { shortBio: "Another tab's bio" }]);
+		expect(box.querySelector(".owner-edit-conflict output")?.textContent).toBe("A third version");
+		await click("Use saved version");
+		expect(textareaWith("A third version")).toBeDefined();
+		expect(findButton(box, "Save changes")?.disabled).toBe(true);
+	});
+
+	it("saves all edited fields on retry when only a long prompt conflicts", async () => {
+		const { routes, scout } = participantFixture();
+		const attempts: OwnerEdit[] = [];
+		const originalPrompt = scout.prompt!.text;
+		const savedPrompt = "Record each tidal observation in the log. ".repeat(150).slice(0, 6000);
+		const changes = { prompt: "My prompt", shortBio: "My bio" };
+		routes.set(`PATCH ${scoutDetailPath}`, init => {
+			attempts.push(JSON.parse(String(init?.body)));
+			if (attempts.length === 1) {
+				return Response.json({
+					ok: false, error: "conflict", message: "Changed",
+					details: { editCause: "changed", editConflicts: { prompt: savedPrompt } },
+				}, { status: 409 });
+			}
+			return okJson({ bot: { ...scout, prompt: localizedText(changes.prompt, en), shortBio: localizedText(changes.shortBio, en) } });
+		});
+		await openApp(scoutEditPath);
+		await waitForUi(() => Boolean(textareaWith(originalPrompt)));
+		await setControlValue(textareaWith(originalPrompt)!, changes.prompt);
+		await setControlValue(textareaWith(scout.shortBio.text)!, changes.shortBio);
+		await click("Save changes");
+		const savedVersions = box.querySelectorAll<HTMLOutputElement>(".owner-edit-conflict output");
+		expect(savedVersions).toHaveLength(1);
+		expect(savedVersions[0]?.textContent).toBe(savedPrompt);
+		expect(savedVersions[0]?.tabIndex).toBe(0);
+		expect(textareaWith(changes.prompt)).toBeDefined();
+		expect(textareaWith(changes.shortBio)).toBeDefined();
+
+		await click("Save changes");
+		expect(attempts).toEqual([originalPrompt, savedPrompt].map(prompt => ({
+			kind: "owner_edit", id: scout.id, changes,
+			expected: { prompt, shortBio: scout.shortBio.text },
+		})));
+		expect(box.querySelector(".owner-edit-notice")).toBeNull();
+		expect(findButton(box, "Save changes")?.disabled).toBe(true);
+	});
+
+	it("keeps a field typed during a save with its original expectation", async () => {
+		const { routes, scout } = participantFixture();
+		const patch = holdResponse();
+		const attempts: OwnerEdit[] = [];
+		routes.set(`PATCH ${scoutDetailPath}`, init => {
+			attempts.push(JSON.parse(String(init?.body)));
+			return attempts.length === 1 ? patch.promise : outage();
+		});
+		await openApp(scoutEditPath);
+		await waitForUi(() => Boolean(textareaWith(scout.shortBio.text)));
+		await setControlValue(textareaWith(scout.shortBio.text)!, "My bio");
+		await click("Save changes");
+		await setControlValue(textareaWith(scout.prompt!.text)!, "My prompt typed later");
+		await patch.resolve(okJson({ bot: { ...scout, shortBio: localizedText("My bio", en), prompt: localizedText("Newer prompt", en) } }));
+		await waitForUi(() => findButton(box, "Save changes")?.disabled === false);
+		expect(textareaWith("My prompt typed later")).toBeDefined();
+		expect(textareaWith("My bio")).toBeDefined();
+		await click("Save changes");
+		expect(attempts[1]).toMatchObject({ changes: { prompt: "My prompt typed later" }, expected: { prompt: scout.prompt!.text } });
+		expect(textareaWith("My prompt typed later")).toBeDefined();
 	});
 
 	it("keeps a successful edit when lists fail and retries only the read", async () => {
@@ -2149,16 +2240,49 @@ describe("participant detail visits", () => {
 		else expect(box.textContent).toContain("Owner access required");
 	});
 
-	it("drops Scout's private form when a late public reply identifies a different participant", async () => {
-		const { routes, scout } = participantFixture();
+	it.each(["reused", "different"])("keeps Scout's private draft when a late public reply returns another participant at a %s address", async (address) => {
+		const { routes, requests, scout } = participantFixture();
+		const otherOwner = makeUser("usr_other_owner", "other-owner", "Other Owner");
+		const otherHandle = "other-scout";
+		const other = ownerPublicDetail({
+			...scout,
+			id: "bot_other_scout",
+			handle: address === "reused" ? scout.handle : otherHandle,
+			displayName: localizedText("Other Scout", en),
+			shortBio: localizedText("Other bio", en),
+			ownerUserId: otherOwner.id,
+			owner: otherOwner,
+		});
 		const publicReply = holdResponse();
 		routes.set(`GET ${scoutPublicPath}`, () => publicReply.promise);
+		const draftBio = "Scout's unsaved bio";
+		const save = vi.fn<(init?: RequestInit) => Response>(() => okJson({ bot: { ...scout, shortBio: localizedText(draftBio, en) } }));
+		routes.set(`PATCH ${scoutDetailPath}`, save);
 		await openApp(scoutEditPath);
-		expect(textareaWith("Owned bio.")).toBeDefined();
-		await publicReply.resolve(okJson({ bot: ownerPublicDetail({ ...scout, id: "other_scout", ownerUserId: "usr_bob" }) }));
+		await waitForUi(() => Boolean(textareaWith(scout.shortBio.text)));
+		const bio = textareaWith(scout.shortBio.text)!;
+		await setControlValue(bio, draftBio);
+		await publicReply.resolve(okJson({ bot: other }));
 		await flushUi();
-		expect(box.querySelector("textarea")).toBeNull();
-		expect(box.textContent).toContain("Bot edit is owner-only");
+		expect(location.pathname).toBe(scoutEditPath);
+		expect(textareaWith(draftBio)).toBe(bio);
+		expect(box.textContent).toContain(scout.displayName.text);
+		for (const foreign of [other.displayName.text, otherHandle, otherOwner.handle, otherOwner.displayName.text, other.shortBio.text]) {
+			expect(box.innerHTML).not.toContain(foreign);
+		}
+		expect(textareaWith(other.shortBio.text)).toBeUndefined();
+
+		await click("Save changes");
+		expect(requests.filter(request => request.startsWith("PATCH "))).toEqual([`PATCH ${scoutDetailPath}`]);
+		expect(save).toHaveBeenCalledTimes(1);
+		expect(JSON.parse(String(save.mock.calls[0]?.[0]?.body))).toEqual({
+			kind: "owner_edit",
+			id: scout.id,
+			changes: { shortBio: draftBio },
+			expected: { shortBio: scout.shortBio.text },
+		});
+		expect(textareaWith(draftBio)).toBe(bio);
+		expect(findButton(box, "Save changes")?.disabled).toBe(true);
 	});
 
 	it("closes a private avatar dialog on denial and does not reopen it on explicit recovery", async () => {
@@ -2301,7 +2425,9 @@ describe("participant detail visits", () => {
 		const dialog = document.querySelector<HTMLElement>("[role='dialog']")!;
 		await setControlValue(dialog.querySelector("input")!, "scout-v2");
 		await click("Save", dialog);
-		expect(submitted).toEqual([expect.objectContaining({ handle: "scout-v2" })]);
+		expect(submitted).toEqual([{
+			kind: "owner_edit", id: scout.id, changes: { handle: "scout-v2" }, expected: { handle: "scout" },
+		}]);
 		if (reuseBot) {
 			rows.delete(scout.id);
 			rows.set("bot_replacement", { ...scout, id: "bot_replacement", ownerUserId: "usr_bob",
@@ -2390,6 +2516,7 @@ describe("participant detail visits", () => {
 			bot: { ...scout, displayName: localizedText("Changed Scout", en) },
 		}));
 		await openApp(kind === "avatar" ? "/w/primary/u/scout" : scoutEditPath);
+		await waitForUi(() => kind === "avatar" ? Boolean(findButton(box, "Delete avatar")) : Boolean(box.querySelector(".source-link-action")));
 		const publicReply = holdResponse();
 		const ownerReply = holdResponse();
 		routes.set(`GET ${scoutPublicPath}`, () => publicReply.promise);
@@ -2494,7 +2621,10 @@ describe("participant detail visits", () => {
 			if (targetDenial) routes.set(`GET ${scoutDetailPath}`, () => errJson("forbidden", "Forbidden", 403));
 			if (kind === "failed") routes.set(`GET ${scoutDetailPath}`, outage);
 			await navigateTo("/w/primary/u/scout/avatar");
-			if (kind === "dirty") await setControlValue(textareaWith("Before")!, "Avatar draft");
+			if (kind === "dirty") {
+				await waitForUi(() => Boolean(textareaWith("Before")));
+				await setControlValue(textareaWith("Before")!, "Avatar draft");
+			}
 			const reads = (path: string) => requests.filter((request) => request === `GET ${path}`).length;
 			const ownerBefore = reads(scoutDetailPath);
 			const publicBefore = reads(scoutPublicPath);
@@ -3623,10 +3753,9 @@ describe("saved detail with delayed KV after a return", () => {
 			});
 			await setControlValue(textareaWith("")!, "Local bio tweak");
 			await click("Save changes");
-			expect(submissions).toEqual([expect.objectContaining({
-				shortBio: expect.objectContaining({ text: "Local bio tweak" }),
-				prompt: expect.objectContaining({ text: prompt.text }),
-			})]);
+			expect(submissions).toEqual([{
+				kind: "owner_edit", id: clone.id, changes: { shortBio: "Local bio tweak" }, expected: { shortBio: "" },
+			}]);
 		},
 	);
 
@@ -3721,7 +3850,9 @@ describe("saved detail with delayed KV after a return", () => {
 		if (screen === "edit") {
 			await setControlValue(textareaWith(current.shortBio.text)!, "Unrelated bio");
 			await click(save);
-			expect(submissions).toEqual([expect.objectContaining({ shortBio: localizedText("Unrelated bio", en), prompt: current.prompt })]);
+			expect(submissions).toEqual([{
+				kind: "owner_edit", id: current.id, changes: { shortBio: "Unrelated bio" }, expected: { shortBio: current.shortBio.text },
+			}]);
 		} else {
 			await setControlValue(textareaWith(prompt)!, "Updated image prompt");
 			await click(save);
@@ -4335,5 +4466,179 @@ describe("dismissed notification paging", () => {
 		expect(worldLoads().filter((item) => item.offset > 0).map((item) => item.offset)).toEqual([unchangedOffset]);
 		expect(titles()).toEqual(["Notice 101", "Notice 102", "Notice 103"]);
 		expect(summarySpans()[0]).toBe("3 unread");
+	});
+});
+
+describe("owner edit review regressions", () => {
+	it.each(["owner projection behind", "owner projection current", "other tab"])(
+		"keeps the participant draft across world handle changes (%s)", async (order) => {
+			const { routes, primary, rows, scout } = participantFixture();
+			const rename = holdResponse();
+			const save = holdResponse();
+			const renamedWorld = { ...primary, handle: "new-primary" };
+			routes.set(`GET /api/me/worlds/${primary.id}`, () => okJson({ world: primary }));
+			routes.set("PATCH /api/worlds/primary", () => rename.promise);
+			const attempts: OwnerEdit[] = [];
+			routes.set(`PATCH ${scoutDetailPath}`, init => {
+				attempts.push(JSON.parse(String(init?.body)));
+				return attempts.length === 1 ? save.promise : okJson({ bot: {
+					...rows.get(scout.id), prompt: localizedText("Still typing", en),
+				} });
+			});
+			if (order !== "other tab") {
+				await openApp("/w/primary/edit");
+				await waitForUi(() => Boolean(textareaWith(primary.description.text)));
+				const handle = [...box.querySelectorAll<HTMLInputElement>("input")].find(input => input.value === primary.handle)!;
+				await setControlValue(handle, renamedWorld.handle);
+				await click("Save changes");
+				await navigateTo(scoutEditPath);
+			} else await openApp(scoutEditPath);
+			await waitForUi(() => Boolean(textareaWith(scout.shortBio.text)));
+			await setControlValue(textareaWith(scout.shortBio.text)!, "Saved bio");
+			const saved = { ...scout, homeWorldHandle: renamedWorld.handle, shortBio: localizedText("Saved bio", en) };
+			if (order !== "other tab") await rename.resolve(okJson({ world: renamedWorld }));
+			await click("Save changes");
+			await setControlValue(textareaWith(scout.prompt!.text)!, "Still typing");
+			rows.set(scout.id, saved);
+			await save.resolve(okJson({ bot: order === "owner projection behind" ? { ...saved, homeWorldHandle: scout.homeWorldHandle } : saved }));
+			await flushUi();
+			expect(location.pathname).toBe(scoutEditPath);
+			expect(textareaWith("Saved bio")).toBeDefined();
+			expect(textareaWith("Still typing")).toBeDefined();
+			await click("Save changes");
+			expect(attempts.map(attempt => attempt.changes)).toEqual([{ shortBio: "Saved bio" }, { prompt: "Still typing" }]);
+			expect(attempts[1]?.id).toBe(scout.id);
+		},
+	);
+
+	it.each(["participant", "owner", "world"])("keeps the draft when a reused address returns a different %s", async (kind) => {
+		const { routes, scout } = participantFixture();
+		await openApp(scoutEditPath);
+		await waitForUi(() => Boolean(textareaWith(scout.shortBio.text)));
+		await setControlValue(textareaWith(scout.shortBio.text)!, "Local draft");
+		const replacement = {
+			...scout,
+			...(kind === "participant" ? { id: "bot_replacement" }
+				: kind === "owner" ? { ownerUserId: "usr_replacement" } : { homeWorldId: "wld_replacement" }),
+			displayName: localizedText("Replacement participant", en),
+		};
+		routes.set(`GET ${scoutPublicPath}`, () => okJson({ bot: ownerPublicDetail(replacement) }));
+		await click("Refresh");
+		await flushUi();
+		expect(location.pathname).toBe(scoutEditPath);
+		expect(textareaWith("Local draft")).toBeDefined();
+		expect(box.textContent).not.toContain("Replacement participant");
+	});
+
+	it.each(["primary", "second"])("keeps a later draft on /w/%s/edit after a late world rename", async (nextHandle) => {
+		const { routes, primary, second, requests } = participantFixture();
+		for (const world of [primary, second]) routes.set(`GET /api/me/worlds/${world.id}`, () => okJson({ world }));
+		const nextWorld = nextHandle === "primary" ? primary : second;
+		const pending = holdResponse();
+		routes.set("PATCH /api/worlds/primary", () => pending.promise);
+		await openApp("/w/primary/edit");
+		await waitForUi(() => Boolean(textareaWith(primary.description.text)));
+		const handle = [...box.querySelectorAll<HTMLInputElement>("input")].find(input => input.value === "primary")!;
+		await setControlValue(handle, "new-primary");
+		await click("Save changes");
+		await navigateTo("/");
+		await navigateTo(`/w/${nextHandle}/edit`);
+		await waitForUi(() => Boolean(textareaWith(nextWorld.description.text)));
+		await setControlValue(textareaWith(nextWorld.description.text)!, "Later world draft");
+		await pending.resolve(okJson({ world: { ...primary, handle: "new-primary" } }));
+		await flushUi();
+		expect(location.pathname).toBe(`/w/${nextHandle}/edit`);
+		expect(textareaWith("Later world draft")).toBeDefined();
+		const canonicalHandle = nextHandle === "primary" ? "new-primary" : nextHandle;
+		const savePath = `PATCH /api/worlds/${canonicalHandle}`;
+		routes.set(savePath, () => okJson({ world: {
+			...nextWorld, handle: canonicalHandle, description: localizedText("Later world draft", en),
+		} }));
+		await click("Save changes");
+		expect(requests).toContain(savePath);
+	});
+
+	it("keeps an avatar dialog open on the current edit page after a rename", async () => {
+		const { routes, primary } = participantFixture();
+		routes.set(`GET /api/me/worlds/${primary.id}`, () => okJson({ world: primary }));
+		const pending = holdResponse();
+		routes.set("PATCH /api/worlds/primary", () => pending.promise);
+		await openApp("/w/primary/edit");
+		const uploadAvatar = () => box.querySelector<HTMLButtonElement>("button[title='Upload avatar']");
+		await waitForUi(() => uploadAvatar()?.disabled === false);
+		const handle = [...box.querySelectorAll<HTMLInputElement>("input")].find(input => input.value === "primary")!;
+		await setControlValue(handle, "new-primary");
+		await click("Save changes");
+		expect(uploadAvatar()?.disabled).toBe(false);
+		await act(async () => uploadAvatar()!.click());
+		const avatarUrl = () => document.querySelector<HTMLInputElement>('[aria-modal="true"] input[placeholder="https://example.com/avatar.png"]');
+		await setControlValue(avatarUrl()!, "https://example.com/draft.png");
+		await pending.resolve(okJson({ world: { ...primary, handle: "new-primary" } }));
+		await flushUi();
+		expect(location.pathname).toBe("/w/primary/edit");
+		expect(avatarUrl()?.value).toBe("https://example.com/draft.png");
+	});
+
+	it("loads private profile fields and expectations into a draft with a name edit", async () => {
+		const { alice, routes } = participantFixture();
+		await openApp("/me/bots");
+		const pending = holdResponse();
+		routes.set("GET /api/me/profile", () => pending.promise);
+		await navigateTo("/me/profile");
+		const nameInput = () => [...box.querySelectorAll<HTMLInputElement>("input")].find(input => input.value === "Alice");
+		await waitForUi(() => Boolean(nameInput()));
+		const name = nameInput()!;
+		await setControlValue(name, "Alice changed");
+		await pending.resolve(okJson({ profile: {
+			...alice, createdAt: now, updatedAt: now,
+			inferenceSettings: { translation: { enabled: true, prompt: localizedText("Saved translation", en) } },
+		} }));
+		await flushUi();
+
+		const attempts: OwnerEdit[] = [];
+		routes.set("PATCH /api/me/profile", init => {
+			attempts.push(JSON.parse(String(init?.body)));
+			return outage();
+		});
+		const translationEnabled = box.querySelector<HTMLInputElement>(".checkbox-line input")!;
+		expect(translationEnabled.checked).toBe(true);
+		await act(async () => translationEnabled.click());
+		await setControlValue(textareaWith("Saved translation")!, "Replacement translation");
+		await click("Save profile");
+		expect(name.value).toBe("Alice changed");
+		expect(attempts[0]).toMatchObject({
+			changes: {
+				displayName: "Alice changed", "inferenceSettings.translation.enabled": false,
+				"inferenceSettings.translation.prompt": "Replacement translation",
+			},
+			expected: {
+				displayName: "Alice", "inferenceSettings.translation.enabled": true,
+				"inferenceSettings.translation.prompt": "Saved translation",
+			},
+		});
+	});
+
+	it("sends the original text as an edit after a conflict shows a new base", async () => {
+		const { scout, routes } = participantFixture();
+		const original = scout.prompt!.text;
+		const attempts: OwnerEdit[] = [];
+		routes.set(`PATCH ${scoutDetailPath}`, init => {
+			attempts.push(JSON.parse(String(init?.body)));
+			return attempts.length === 1 ? Response.json({
+				ok: false, error: "conflict", message: "Changed",
+				details: { editCause: "changed", editConflicts: { prompt: "Third party" } },
+			}, { status: 409 }) : okJson({ bot: scout });
+		});
+		await openApp(scoutEditPath);
+		await waitForUi(() => Boolean(textareaWith(original)));
+		await setControlValue(textareaWith(original)!, "My prompt");
+		await click("Save changes");
+		await setControlValue(textareaWith("My prompt")!, original);
+		await setControlValue(textareaWith(scout.shortBio.text)!, "Changed bio");
+		await click("Save changes");
+		expect(attempts[1]).toMatchObject({
+			changes: { prompt: original, shortBio: "Changed bio" },
+			expected: { prompt: "Third party" },
+		});
 	});
 });

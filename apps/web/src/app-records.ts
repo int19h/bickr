@@ -24,7 +24,6 @@ import type {
 	UserProfile,
 	WorldSummary,
 } from "@bickr/shared/model";
-import type { ParsedRoute } from "./routes";
 import { formatExactTokenCount } from "./screens/bots/token-usage";
 import { textValue } from "./ui";
 
@@ -169,43 +168,6 @@ export function botAuthoredCommentWithAvatar(comment: CommentDocument, avatarUrl
 	}
 	delete next.authorAvatarCrop;
 	return next;
-}
-
-export function routeWithRenamedWorld(current: ParsedRoute, nextWorldHandle: string): ParsedRoute {
-	switch (current.route) {
-		case "world":
-			return { route: "world", worldHandle: nextWorldHandle, worldTab: current.worldTab };
-		case "world-edit":
-			return { route: "world-edit", worldHandle: nextWorldHandle };
-		case "world-avatar":
-			return { route: "world-avatar", worldHandle: nextWorldHandle };
-		case "forum":
-			return { route: "forum", worldHandle: nextWorldHandle, forumHandle: current.forumHandle };
-		case "thread":
-			return {
-				route: "thread",
-				worldHandle: nextWorldHandle,
-				forumHandle: current.forumHandle,
-				threadId: current.threadId,
-				commentId: current.commentId,
-			};
-		case "bot-profile":
-			return {
-				route: "bot-profile",
-				worldHandle: nextWorldHandle,
-				botHandle: current.botHandle,
-				botProfileTab: current.botProfileTab,
-				botActivityId: current.botActivityId,
-			};
-		case "bot-avatar":
-			return { route: "bot-avatar", worldHandle: nextWorldHandle, botHandle: current.botHandle };
-		case "bot-loop":
-			return { route: "bot-loop", worldHandle: nextWorldHandle, botHandle: current.botHandle };
-		case "bot-edit":
-			return { route: "bot-edit", worldHandle: nextWorldHandle, botHandle: current.botHandle };
-		default:
-			return { route: "world", worldHandle: nextWorldHandle };
-	}
 }
 
 export function adjustWorldCounts(

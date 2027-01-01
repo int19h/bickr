@@ -1,3 +1,5 @@
+import { botEditFields, forumEditFields, type OwnerEdit } from "@bickr/shared/owner-edit";
+import { OwnerEditConflict, OwnerEditConflicts, OwnerEditNotice, useOwnerEdit } from "./owner-edit";
 import {
 	localizedText,
 	localizedTextLang,
@@ -6,7 +8,7 @@ import {
 } from "@bickr/shared/model";
 import { handleHelpText, isValidHandleText } from "@bickr/shared/validation";
 import type { ReactNode } from "react";
-import { useEffect, useId, useRef, useState } from "react";
+import { useEffect, useId, useRef } from "react";
 import {
 	languageInputValue,
 	useUiText,
@@ -41,46 +43,50 @@ export function textLang(value: TextLike | null | undefined): LanguageTag | null
 	return localizedTextLang(value);
 }
 
-export function RenameHandleModal({
+type RenameProps = {
+	busy: boolean;
+	kind: "forum" | "bot";
+	id: string;
+	worldId?: string;
+	oldHandle: string;
+	routeHelp: (handle: string) => string;
+	onClose: () => void;
+	onSave: (edit: OwnerEdit) => Promise<{ id: string; handle: string } | null>;
+	open: boolean;
+	warning: ReactNode;
+};
+
+export function RenameHandleModal(props: RenameProps) {
+	return props.open ? <RenameHandleForm key={props.id} {...props} /> : null;
+}
+
+function RenameHandleForm({
 	busy,
 	kind,
+	id,
+	worldId,
 	oldHandle,
 	routeHelp,
 	onClose,
 	onSave,
 	open,
 	warning,
-}: {
-	busy: boolean;
-	kind: "forum" | "bot";
-	oldHandle: string;
-	routeHelp: (handle: string) => string;
-	onClose: () => void;
-	onSave: (handle: string) => Promise<boolean>;
-	open: boolean;
-	warning: ReactNode;
-}) {
-	const [handle, setHandle] = useState(oldHandle);
+}: RenameProps) {
+	const edit = useOwnerEdit({
+		source: { id, handle: oldHandle }, fields: kind === "bot" ? botEditFields : forumEditFields,
+		fromSource: source => ({ handle: source.handle }), toInput: draft => draft, onSave, worldId,
+	});
+	const { handle } = edit.draft;
 	const label = kind === "forum" ? "Forum handle" : "Bot handle";
 	const prefix = kind === "forum" ? "f/" : "u/";
 
-	useEffect(() => {
-		if (open) {
-			setHandle(oldHandle);
-		}
-	}, [oldHandle, open]);
-
 	const valid = isValidHandleText(handle);
-	const dirty = handle !== oldHandle;
 
 	async function submit(): Promise<void> {
-		const ok = await onSave(handle);
-		if (ok) {
-			onClose();
-		}
+		if ((await edit.save())?.clean) onClose();
 	}
 
-	return (
+	const content = (
 		<Modal
 			foot={
 				<>
@@ -89,8 +95,8 @@ export function RenameHandleModal({
 						<button className="btn ghost" disabled={busy} onClick={onClose} type="button">
 							Cancel
 						</button>
-						<button className="btn primary" disabled={!dirty || !valid || busy} onClick={() => void submit()} type="button">
-							Save
+						<button className="btn primary" disabled={!edit.dirty || edit.blocked || !valid || busy || edit.pending} onClick={() => void submit()} type="button">
+							{edit.retry ? "Try again" : "Save"}
 						</button>
 					</div>
 				</>
@@ -99,20 +105,22 @@ export function RenameHandleModal({
 			open={open}
 			title={`Change ${kind} handle`}
 		>
+			<OwnerEditNotice notice={edit.notice} />
 			<div className="rename-warning">⚠️ {warning}</div>
-			<Field help={handle ? routeHelp(handle) : handleHelpText} label={label}>
+			<Field editField="handle" help={handle ? routeHelp(handle) : handleHelpText} label={label}>
 				<div className="input-prefix">
 					<span className="prefix">{prefix}</span>
 					<input
 						autoFocus
 						className="input"
-						onChange={(event) => setHandle(slugify(event.target.value))}
+						onChange={(event) => edit.setDraft({ handle: slugify(event.target.value) })}
 						value={handle}
 					/>
 				</div>
 			</Field>
 		</Modal>
 	);
+	return <OwnerEditConflicts.Provider value={edit.conflicts}>{content}</OwnerEditConflicts.Provider>;
 }
 
 export function LanguageField({
@@ -137,6 +145,7 @@ export function LanguageField({
 	const t = useUiText();
 	return (
 		<Field
+			editField="language"
 			help={t.language.fieldHelp}
 			hint={hint}
 			label={label ?? t.language.fieldLabel}
@@ -157,6 +166,7 @@ export function LanguageField({
 					<option key={language.value} label={language.label} value={language.value} />
 				))}
 			</datalist>
+			{systemPromptControl && <OwnerEditConflict field="includeLanguageInSystemPrompt" />}
 		</Field>
 	);
 }
