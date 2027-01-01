@@ -1,4 +1,3 @@
-import { readEventRow, readEventJson, writeStoredJson } from './stored-json';
 import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
 import {
 	isPanelLifecycleEventType,
@@ -10,7 +9,7 @@ import {
 import { dayMs, runtimeEventRetentionDays } from '../constants';
 import type { RuntimeRow } from '../types';
 
-export type RuntimeEventsStorage = Pick<DurableObjectStorage, 'sql' | 'transactionSync'>;
+export type RuntimeEventsStorage = Pick<DurableObjectStorage, 'sql'>;
 
 const panelEventWindow = 240;
 
@@ -43,17 +42,15 @@ export class RuntimeEventsStore {
 		const now = new Date().toISOString();
 		const payloadJson = JSON.stringify(payload);
 		const tokenEstimate = estimateTextTokens(payloadJson);
-		writeStoredJson(this.storage, payloadJson, eventSummary(payload), stored => {
-			this.storage.sql.exec(
-				`INSERT INTO events (run_id, type, payload_json, token_estimate, compacted_by, created_at)
-				 VALUES (?, ?, ?, ?, NULL, ?)`,
-				runId,
-				type,
-				stored,
-				tokenEstimate,
-				now,
-			);
-		});
+		this.storage.sql.exec(
+			`INSERT INTO events (run_id, type, payload_json, token_estimate, compacted_by, created_at)
+			 VALUES (?, ?, ?, ?, NULL, ?)`,
+			runId,
+			type,
+			payloadJson,
+			tokenEstimate,
+			now,
+		);
 		const row = this.storage.sql.exec<{ seq: number }>(`SELECT last_insert_rowid() AS seq`).one();
 		const event: BotRuntimeEvent = {
 			seq: row.seq,
@@ -75,16 +72,14 @@ export class RuntimeEventsStore {
 	replaceEventPayloadWithoutBroadcast(event: BotRuntimeEvent, payload: unknown): BotRuntimeEvent {
 		const payloadJson = JSON.stringify(payload);
 		const tokenEstimate = estimateTextTokens(payloadJson);
-		writeStoredJson(this.storage, payloadJson, eventSummary(payload), stored => {
-			this.storage.sql.exec(
-				`UPDATE events
-				 SET payload_json = ?, token_estimate = ?
-				 WHERE seq = ?`,
-				stored,
-				tokenEstimate,
-				event.seq,
-			);
-		});
+		this.storage.sql.exec(
+			`UPDATE events
+			 SET payload_json = ?, token_estimate = ?
+			 WHERE seq = ?`,
+			payloadJson,
+			tokenEstimate,
+			event.seq,
+		);
 		const updated = { ...event, payload, tokenEstimate };
 		return updated;
 	}
@@ -157,7 +152,7 @@ export class RuntimeEventsStore {
 							limit,
 						)
 						.toArray();
-		return rows.map(row => eventFromRow(readEventRow(this.storage.sql, row)));
+		return rows.map(eventFromRow);
 	}
 
 	latestCompactionSummary(summaryFromPayload: (payload: unknown) => string): string {
@@ -170,7 +165,7 @@ export class RuntimeEventsStore {
 			)
 			.toArray();
 		for (const row of rows) {
-			const summary = summaryFromPayload(JSON.parse(readEventJson(this.storage.sql, row.payload_json)) as unknown);
+			const summary = summaryFromPayload(JSON.parse(row.payload_json) as unknown);
 			if (summary) {
 				return summary;
 			}
@@ -197,7 +192,6 @@ export class RuntimeEventsStore {
 			.toArray();
 		const events: BotRuntimeEvent[] = [];
 		for (const row of rows) {
-			readEventRow(this.storage.sql, row);
 			let payload: Record<string, unknown>;
 			try {
 				payload = runtimeRecord(JSON.parse(row.payload_json) as unknown);
@@ -249,10 +243,4 @@ function estimateTextTokens(text: string): number {
 
 function runtimeRecord(value: unknown): Record<string, unknown> {
 	return value && typeof value === 'object' && !Array.isArray(value) ? (value as Record<string, unknown>) : {};
-}
-
-// Keep the fields selected directly by SQL available without reading chunks.
-function eventSummary(payload: unknown) {
-	const { name, inferenceAttribution } = runtimeRecord(payload);
-	return { name: typeof name === 'string' ? name : undefined, inferenceAttribution };
 }

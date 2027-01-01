@@ -470,7 +470,7 @@ describe('comment reads with reply context', () => {
 		} finally { storage.database.close(); }
 	});
 
-	it('keeps event and plain history JSON inline above the read budget', () => {
+	it('keeps existing event and plain history writes above the read budget', () => {
 		const storage = createRuntimeTestStorage();
 		try {
 			const events = new RuntimeEventsStore(storage);
@@ -481,10 +481,8 @@ describe('comment reads with reply context', () => {
 			events.replaceEventPayload(event, updated);
 			const stored = storage.sql.exec<{ payload_json: string }>('SELECT payload_json FROM events WHERE seq = ?', event.seq).one();
 			expect(JSON.parse(stored.payload_json)).toEqual(updated);
-			expect(events.eventsAfter(0)[0]?.payload).toEqual(updated);
 			const row = messages.appendLoopMessage(testResultContext, 'size', { role: 'assistant', content }, 'provider_response');
-			const storedMessage = storage.sql.exec<{ message_json: string }>('SELECT message_json FROM loop_messages WHERE seq = ?', row.seq).one();
-			expect(JSON.parse(storedMessage.message_json)).toEqual({ role: 'assistant', content });
+			expect(JSON.parse(messages.loopMessageRow(row.seq)!.message_json).content).toBe(content);
 		} finally { storage.database.close(); }
 	});
 

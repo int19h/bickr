@@ -1,4 +1,3 @@
-import { readMessageRow, writeStoredJson } from './stored-json';
 import { RepositoryError } from '@bickr/shared/repository';
 import { estimateLoopMessageTokens } from './loop-message-tokens';
 import { InputError } from '@bickr/shared/validation';
@@ -63,7 +62,7 @@ function snapshot(storage: Storage) {
 	const notes = storage.sql.exec<NoteRow>('SELECT note_id, content, revision FROM notes ORDER BY note_id LIMIT ?', maxNotesPerBot + 2).toArray();
 	const messages = storage.sql.exec<MessageRow>(
 		'SELECT seq, message_json, token_estimate FROM loop_messages WHERE compacted_by IS NULL AND deleted_at IS NULL ORDER BY position, seq LIMIT ?', maximumActiveMessages + 1,
-	).toArray().map(row => readMessageRow(storage.sql, row));
+	).toArray();
 	if (notes.length > maxNotesPerBot + 1 || messages.length > maximumActiveMessages) {
 		throw new RepositoryError('conflict', 'The note repair exceeds its row limit.', 409, { noteMigrationCause: 'row_limit' });
 	}
@@ -141,11 +140,7 @@ export async function applyNoteNewlineMigration(storage: Storage, expectedDigest
 		}
 		const appliedAt = new Date().toISOString();
 		for (const note of plan.notes) storage.sql.exec('UPDATE notes SET content = ?, revision = revision + 1, updated_at = ? WHERE note_id = ?', note.after, appliedAt, note.id);
-		for (const message of plan.messages) {
-			writeStoredJson(storage, message.after, {}, stored => {
-				storage.sql.exec('UPDATE loop_messages SET message_json = ?, token_estimate = ? WHERE seq = ?', stored, estimateLoopMessageTokens(JSON.parse(message.after) as ChatMessage), message.seq);
-			});
-		}
+		for (const message of plan.messages) storage.sql.exec('UPDATE loop_messages SET message_json = ?, token_estimate = ? WHERE seq = ?', message.after, estimateLoopMessageTokens(JSON.parse(message.after) as ChatMessage), message.seq);
 		const result: Completion = { schemaVersion: 1, appliedAt, notesChanged: plan.notes.length, messagesChanged: plan.messages.length };
 		storage.sql.exec('INSERT INTO runtime_state (key, value_json) VALUES (?, ?)', noteNewlineMigrationKey, JSON.stringify(result));
 		return { kind: 'applied' as const, completion: result, ambiguousNotes: plan.ambiguousNotes, ambiguousMessages: plan.ambiguousMessages };

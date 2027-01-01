@@ -62,12 +62,6 @@ The readable compaction view also retains plain reasoning that older versions om
 
 ## Tables and retention
 
-A provider response can grow during normalization. For example, dropping a duplicate follow target can cause the runtime to copy a shared reason into every remaining target. The wire size alone cannot bound a transcript row.
-
-Messages, result views, events, pending tools and compaction outcomes keep JSON values up to 4 MiB of UTF-8 inline. For larger values, the same transaction saves ordered pieces in `runtime_json_chunks` and a reference in the original column. Every piece contains at most 131,072 UTF-16 code units and 393,216 UTF-8 bytes. A surrogate pair stays together. The reference also holds the fields that SQL reads or changes directly, including the dispatch stage. Readers reconstruct the record before rendering or replay.
-
-Each reference owns its pieces. Replacing the reference or physically deleting its row removes them in the same transaction. Soft deletion retains them with the row. Older builds can read inline values and existing pending response references without a rewrite. Full access to records stored in chunks requires a rollback build with the chunk reader and cleanup triggers.
-
 `inference_requests` holds request identity, state, purpose, and references to history. `inference_attempts` holds attempt times, outcomes, and the partial response. `inference_body_chunks` holds the encoded bodies and chunks for responses and partial text. The encoding saves the common prefix from the previous attempt. A full body starts a new chain after 16 delta links. Text cuts keep surrogate pairs together. Before retention removes a base, the runtime writes each surviving dependent as a full body.
 
 These three tables stay for the newest three pages. Beyond those pages, the retention alarm removes records after seven days. The same rule applies to raw logs and their chunks.

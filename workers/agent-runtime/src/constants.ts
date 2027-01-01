@@ -239,7 +239,6 @@ export const providerTokenCalibrationRetentionCount = 100;
 export const runtimeStoredValueByteLimit = 384 * 1024;
 // Raw text uses at most three UTF-8 bytes per UTF-16 code unit.
 export const loopMessageLogChunkLength = runtimeStoredValueByteLimit / 3;
-export const runtimeStoredJsonInlineByteLimit = 4 * 1024 * 1024;
 
 /**
  * Owner-visible Loop diagnostics never contribute to provider history, so
