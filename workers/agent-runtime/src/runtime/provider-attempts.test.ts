@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { JsonObject } from '@bickr/shared/model';
+import type { AgentLogEntry, JsonObject } from '@bickr/shared/model';
+import type { AdmittedTick, RuntimeBotDocument } from '../types';
 import { BotRuntime, runtimeSchema } from './bot-runtime';
 import { AgentLogStore, agentLogFailure } from './agent-log-store';
 import { ownerFacingRuntimeErrorMessage, botFacingRuntimeErrorMessage } from '@bickr/shared/runtime-errors';
@@ -139,6 +140,48 @@ async function harness(send: (attempt: number) => Response | Promise<Response>) 
 			'SELECT payload_json FROM events WHERE type = ? ORDER BY seq', type,
 		).toArray().map(row => JSON.parse(row.payload_json)),
 		close() { clearTimeout(timer); sqlite.database.close(); },
+	};
+}
+
+function admittedProviderVisit(h: Awaited<ReturnType<typeof harness>>) {
+	const bot: RuntimeBotDocument = {
+		text, instructionLocale: 'en', id: 'bot', type: 'bot', schemaVersion: 1, revision: 1,
+		createdAt: '2026-01-01', updatedAt: '2026-01-01', homeWorldId: 'world', homeWorldHandle: 'world',
+		ownerUserId: 'owner', handle: 'participant', language: null, includeLanguageInSystemPrompt: false,
+		displayName: { lang: null, text: 'Participant' }, shortBio: { lang: null, text: '' }, prompt: { lang: null, text: '' },
+		inferenceSettings: {}, toolSettings: {}, tickSettings: { enabled: true, intervalSeconds: 60, allowEarlyLogOff: true, compactionThreshold: 0.75 },
+	};
+	const { runtime } = h;
+	const executeTool = vi.fn(() => { throw new Error('Unexpected tool dispatch'); });
+	runtime.env.BICKR_SIMULATION_MODE = 'provider';
+	Object.assign(runtime, {
+		runtimeStorageClearedAt: null,
+		recordInferenceAttribution: () => undefined,
+		ensureProviderPromptWithinBudget: async () => ({
+			renderContext: testResultContext, allowedPromptTokens: 13_500, promptTokens: 100, requestMessages: messages,
+			providerTools: toolDefinitionsForProviderRound(text),
+		}),
+		buildMessages: async () => ({ deliveredNotificationIds: new Set() }),
+		exportRecentProviderUsage: async () => {},
+		// Keep the queued notice for inspection without sending it to a service.
+		deliverPendingOwnerNotices: async () => {},
+		pruneRuntimeStorageAfterTick: () => ({ events: 0, providerUsage: 0, loopMessages: { deletedMessages: 0, deletedLogs: 0, stampedSummaries: 0 }, injections: { deletedInjections: 0, droppedQueueEntries: 0 } }),
+		executeTool,
+	});
+	const admitted: AdmittedTick = {
+		bot, runId: 'run', abortController: h.controller, mode: 'normal', setupMode: 'continuation',
+		providerSettings: { ...settings, usesCustomBaseUrl: true },
+	};
+	return {
+		pending: runtime.runAdmittedTick('bot', 'manual', {}, admitted),
+		executeTool,
+		request() {
+			const row = runtime.state.storage.sql.exec("SELECT id FROM inference_requests WHERE purpose = 'loop'").one();
+			return new AgentLogStore(runtime.state.storage).request(row.id);
+		},
+		entries: (): AgentLogEntry[] => runtime.loopMessagesPage(testResultContext, { page: 1 }).entries,
+		notices: () => runtime.state.storage.sql.exec('SELECT notice_json FROM pending_owner_notices').toArray()
+			.map((row: { notice_json: string }) => JSON.parse(row.notice_json)),
 	};
 }
 
@@ -588,7 +631,7 @@ describe('watchdog with live dispatch progress', () => {
 			expect(cancel).toHaveBeenCalledOnce();
 			expect(await pending).toMatchObject({
 				name: 'ProviderResponseInterruptedError',
-				originalError: { kind: 'provider_stream_idle_timeout', timeoutMs: 240_000 },
+				originalError: { kind: 'provider_loop_request', attempts: 1, originalError: { kind: 'provider_stream_idle_timeout', timeoutMs: 240_000 } },
 			});
 			expect(h.dispatches).toHaveLength(1);
 			expect(h.events('provider_retry')).toEqual([]);
@@ -597,37 +640,87 @@ describe('watchdog with live dispatch progress', () => {
 		} finally { h.close(); }
 	});
 
-	it('keeps reasoning and usage when output pauses until the renewed deadline', async () => {
-		const reasoningAt = 100_000;
-		const expiresAt = reasoningAt + providerStreamOutputTimeoutMs;
+	it.each([
+		{ output: 'reply', retry: true },
+		{ output: 'fragment', retry: true },
+		{ output: 'none', retry: false },
+	])('settles and reports an output deadline (output: $output, prior retry: $retry)', async ({ output, retry }) => {
+		const outputAt = 100_000;
+		const expiresAfter = (output === 'none' ? 0 : outputAt) + providerStreamOutputTimeoutMs;
+		const expiresAt = (retry ? 3_000 : 0) + expiresAfter;
 		const cancel = vi.fn();
-		const h = await harness(() => heartbeatStream([
-			[reasoningAt, { choices: [{ delta: { reasoning: 'Started thinking.' } }] }],
-			[expiresAt - 10_000, { usage: { prompt_tokens: 20, completion_tokens: 4, total_tokens: 24 } }],
-		], cancel));
-		const bot = { id: 'bot', text, toolSettings: {}, tickSettings: { maxToolCallsPerTick: 1 } };
-		Object.assign(h.runtime, {
-			recordInferenceAttribution: () => undefined,
-			ensureProviderPromptWithinBudget: async () => ({
-				renderContext: testResultContext, allowedPromptTokens: 13_500, promptTokens: 100, requestMessages: messages,
-				providerTools: toolDefinitionsForProviderRound(text),
-			}),
-		});
+		const schedule: Parameters<typeof heartbeatStream>[0] = [
+			[expiresAfter - 10_000, { usage: { prompt_tokens: 20, completion_tokens: 4, total_tokens: 24 } }],
+		];
+		if (output !== 'none') {
+			schedule.push([outputAt, { choices: [{ delta: {
+				...(output === 'reply' ? { content: 'Partial reply.', reasoning: 'Started thinking.' } : {}),
+				tool_calls: [{ index: 0, type: 'function', id: 'one', function: { name: 'vote', arguments: output === 'reply' ? '{"votes":[]}' : '{"votes":[' } }],
+			} }] }]);
+		}
+		const h = await harness(attempt => retry && attempt === 1 ? new Response('Busy', { status: 429 }) : heartbeatStream(schedule, cancel));
 		try {
-			const pending = h.run(() => h.runtime.runProviderLoop(bot, settings, 'run', [], { mode: 'normal', signal: h.controller.signal }));
+			const visit = admittedProviderVisit(h);
 			await vi.advanceTimersByTimeAsync(expiresAt - 1);
 			expect(cancel).not.toHaveBeenCalled();
 			await vi.advanceTimersByTimeAsync(1);
 			expect(cancel).toHaveBeenCalledOnce();
-			expect(runtimeErrorCause(await pending)).toEqual({ kind: 'provider_stream_idle_timeout', timeoutMs: 240_000 });
+			const attempts = retry ? 2 : 1;
+			const cause = { kind: 'provider_loop_request', attempts, cause: { kind: 'provider_stream_idle_timeout', timeoutMs: 240_000 } } as const;
+			const message = `Inference failed after ${attempts} provider ${retry ? 'attempts' : 'attempt'}: Inference stream stopped responding after 240 seconds.`;
+			expect(await visit.pending).toMatchObject({ status: 'failed', error: message });
+			expect(h.dispatches.map(dispatch => dispatch.at)).toEqual(retry ? [0, 3_000] : [0]);
+			expect(h.events('tick_failed')).toEqual([expect.objectContaining({ cause })]);
+			expect(visit.notices()).toEqual([expect.objectContaining({ kind: 'runtime_failure', message: cause })]);
+			expect(ownerFacingRuntimeErrorMessage(visit.notices()[0]?.message)).toBe(message);
+			expect(visit.executeTool).not.toHaveBeenCalled();
+			const request = visit.request();
+			expect(request.state).toBe('failed');
+			expect(request.attempts.map(attempt => attempt.outcome?.kind)).toEqual(retry ? ['provider_error', 'interrupted'] : ['interrupted']);
+			expect(request.attempts.at(-1)?.usage).toMatchObject({ totalTokens: 24 });
+			const entries = visit.entries();
+			if (output === 'reply') {
+				expect(entries).toEqual(expect.arrayContaining([
+					expect.objectContaining({ kind: 'message', requestId: request.id, attempts: expect.objectContaining({ count: attempts }),
+						message: expect.objectContaining({ status: 'interrupted', message: expect.objectContaining({ content: 'Partial reply.', reasoning: 'Started thinking.', tool_calls: [expect.objectContaining({ id: 'one' })] }) }) }),
+					expect.objectContaining({ kind: 'message', message: expect.objectContaining({ role: 'tool', message: expect.objectContaining({ tool_call_id: 'one' }) }) }),
+				]));
+				expect(request.attempts.at(-1)?.outcome).toMatchObject({ kind: 'interrupted', response: expect.stringContaining('Started thinking.') });
+			} else {
+				expect(entries).toContainEqual(expect.objectContaining({ kind: 'notice', notice: expect.objectContaining({
+					kind: 'request_failed', requestId: request.id, attempts: expect.objectContaining({ count: attempts }),
+				}) }));
+				if (output === 'fragment') expect(request.attempts.at(-1)?.partialResponse).toContain('votes');
+			}
+		} finally { h.close(); }
+	});
+
+	it('records a provider stream that ends early as failed and keeps its interrupted reply', async () => {
+		const h = await harness(() => new Response('data: {"choices":[{"delta":{"content":"Partial reply."}}]}\n\n'));
+		try {
+			const visit = admittedProviderVisit(h);
+			await vi.advanceTimersByTimeAsync(1);
+			const message = 'Inference response ended before the provider completed it.';
+			expect(await visit.pending).toMatchObject({ status: 'failed', error: message });
+			const request = visit.request();
+			expect(request).toMatchObject({ state: 'failed', attempts: [{ outcome: { kind: 'interrupted', response: expect.stringContaining('Partial reply.') } }] });
+			expect(visit.entries()).toContainEqual(expect.objectContaining({ kind: 'message', requestId: request.id }));
+			expect(visit.notices()).toEqual([expect.objectContaining({ kind: 'runtime_failure', message })]);
 			expect(h.dispatches).toHaveLength(1);
-			expect(h.events('provider_retry')).toEqual([]);
+		} finally { h.close(); }
+	});
+
+	it('settles an owner-stopped stream as interrupted without a failure notice', async () => {
+		const h = await harness(() => heartbeatStream([[100, { choices: [{ delta: { content: 'Partial reply.' } }] }]]));
+		try {
+			const visit = admittedProviderVisit(h);
+			await vi.advanceTimersByTimeAsync(100);
+			await h.runtime.stopTick('bot');
+			expect(await visit.pending).toMatchObject({ status: 'stopped' });
+			expect(visit.request()).toMatchObject({ state: 'failed', attempts: [{ outcome: { kind: 'interrupted' }, partialResponse: expect.stringContaining('Partial reply.') }] });
 			expect(h.events('tick_failed')).toEqual([]);
-			expect(h.events('reasoning_message')).toEqual([expect.objectContaining({ content: 'Started thinking.', status: 'interrupted' })]);
-			expect(h.runtime.state.storage.sql.exec('SELECT total_tokens FROM provider_usage').toArray()).toEqual([{ total_tokens: 24 }]);
-			const log = new AgentLogStore(h.runtime.state.storage);
-			const request = log.request(h.runtime.state.storage.sql.exec("SELECT id FROM inference_requests WHERE purpose = 'loop'").one().id);
-			expect(request.attempts[0]?.outcome).toMatchObject({ kind: 'interrupted', response: expect.stringContaining('Started thinking.') });
+			expect(h.events('tick_stopped')).toHaveLength(1);
+			expect(visit.notices()).toEqual([]);
 		} finally { h.close(); }
 	});
 
