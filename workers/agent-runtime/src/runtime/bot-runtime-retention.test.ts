@@ -108,6 +108,33 @@ describe('BotRuntime storage retention', () => {
 		expect(indexNames('loop_messages')).toContain('loop_messages_retention');
 	});
 
+	it('replaces the old history indexes on startup without changing the schema again on restart', () => {
+		construct();
+		insertMessage(1, { createdAt: daysAgo(1) });
+		database.exec(`
+			DROP INDEX IF EXISTS loop_messages_position;
+			DROP INDEX IF EXISTS loop_message_logs_base;
+			CREATE INDEX IF NOT EXISTS loop_messages_agent_request ON loop_messages(request_id, seq);
+			CREATE INDEX IF NOT EXISTS provider_usage_model_context ON provider_usage(model, context_window_tokens, created_at);
+			INSERT INTO loop_message_logs (message_seq, kind, encoding, text_length, chunk_count, created_at)
+			VALUES (1, 'message', 'full', 0, 0, '2026-08-16');
+		`);
+
+		construct();
+
+		expect(indexNames('loop_messages')).toContain('loop_messages_position');
+		expect(indexNames('loop_message_logs')).toContain('loop_message_logs_base');
+		expect(indexNames('loop_messages')).not.toContain('loop_messages_agent_request');
+		expect(indexNames('provider_usage')).not.toContain('provider_usage_model_context');
+		expect(rows('SELECT position FROM loop_messages')).toEqual([{ position: 1 }]);
+		expect(rows('SELECT message_seq FROM loop_message_logs')).toEqual([{ message_seq: 1 }]);
+		const schemaVersion = rows('PRAGMA schema_version');
+
+		construct();
+
+		expect(rows('PRAGMA schema_version')).toEqual(schemaVersion);
+	});
+
 	it('prunes expired loop history and injections through the internal retention route', async () => {
 		const runtime = construct();
 		insertMessage(1, { createdAt: daysAgo(20), compactedBy: 10 });
@@ -329,6 +356,10 @@ describe('BotRuntime storage retention', () => {
 		// indexes — has to come back for this instance to keep working.
 		expect(columnNames('loop_messages')).toContain('ledger_pruned_at');
 		expect(indexNames('loop_messages')).toContain('loop_messages_retention');
+		expect(indexNames('loop_messages')).toContain('loop_messages_position');
+		expect(indexNames('loop_message_logs')).toContain('loop_message_logs_base');
+		expect(indexNames('loop_messages')).not.toContain('loop_messages_agent_request');
+		expect(indexNames('provider_usage')).not.toContain('provider_usage_model_context');
 		expect(indexNames('injections')).toContain('injections_spotlight');
 		const ownerHeaders = new Headers({ 'x-bickr-user-id': 'usr-owner', 'content-type': 'application/json' });
 		addInternalServiceAuthHeader(ownerHeaders, internalServiceSecret);

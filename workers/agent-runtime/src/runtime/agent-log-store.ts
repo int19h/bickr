@@ -147,7 +147,7 @@ export class AgentLogStore {
 		const columns = new Set(this.storage.sql.exec<{ name: string }>('PRAGMA table_info(loop_messages)').toArray().map(row => row.name));
 		// These columns share the retention of their loop row.
 		for (const name of ['author_json', 'request_id', 'session_id']) if (!columns.has(name)) this.storage.sql.exec(`ALTER TABLE loop_messages ADD COLUMN ${name} TEXT`);
-		this.storage.sql.exec('CREATE INDEX IF NOT EXISTS loop_messages_agent_request ON loop_messages(request_id, seq)');
+		this.storage.sql.exec('DROP INDEX IF EXISTS loop_messages_agent_request');
 		this.storage.sql.exec('CREATE INDEX IF NOT EXISTS loop_messages_agent_session ON loop_messages(session_id, seq)');
 		this.storage.sql.exec('CREATE INDEX IF NOT EXISTS loop_messages_agent_author ON loop_messages(author_json, seq)');
 	}
