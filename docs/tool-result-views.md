@@ -113,6 +113,22 @@ The legacy profile reader examines only tool rows without views.
 The Markdown renderer replaces the old JSON builders and their golden comparisons.
 Rendered-output tests cover the templates.
 
+### Tool result events
+
+The owner event API, WebSocket, CLI and MCP expose the recorded audit.
+A new successful `tool_result` carries the tool name, display world and one
+tagged `result`. Read events identify the requested targets. Other tools record
+counts, created IDs, votes, note operations, draws or completion. A reply
+also keeps the authored text for duplicate detection and a target excerpt
+for display. The corresponding `tool_call` and assistant message hold the
+arguments. Use the message or inference submission for the rendered answer.
+
+Failure and recovery events keep the code or outcome and relevant diagnostics.
+An uncertain mutation keeps its identity for reconciliation. A partial batch
+records the target and settlement of each item. Older events can still include
+arguments, complete results and envelopes until ordinary event retention
+removes them. The runtime never reconstructs a service answer from the audit.
+
 ## Participant time
 
 The renderer uses WI-A's `formatParticipantTime` function.

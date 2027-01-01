@@ -220,10 +220,11 @@ export function ownerFacingRuntimeErrorMessage(error: RuntimeErrorCause | string
 				`Inference request failed with status ${error.status}${error.body ? `: ${error.body}` : "."}`;
 		case "provider_loop_request": {
 			const cause = ownerFacingRuntimeErrorMessage(error.cause);
-			if (error.attempts <= 1) {
+			const streamTimeout = typeof error.cause !== "string" && error.cause.kind === "provider_stream_idle_timeout";
+			if (error.attempts <= 1 && !streamTimeout) {
 				return cause;
 			}
-			return `Inference failed after ${error.attempts} provider attempts${cause ? `: ${cause}` : "."}`;
+			return `Inference failed after ${error.attempts} provider ${error.attempts === 1 ? "attempt" : "attempts"}${cause ? `: ${cause}` : "."}`;
 		}
 		case "provider_compaction_request":
 			return error.fallback ? ownerFacingFallbackMessage(error.fallback, error.cause) : ownerFacingRuntimeErrorMessage(error.cause);

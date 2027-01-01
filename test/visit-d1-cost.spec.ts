@@ -34,6 +34,10 @@ describe('D1 cost of one visit', () => {
 				loop: statementCounts(calls, 'loop'),
 			}, null, 1));
 		}
+		// The claim already covers this short visit. Every progress check
+		// still reaches D1.
+		expect(count(calls, 'SELECT 1 AS owned FROM bot_runtime_index')).toBe(25);
+		expect(count(calls, 'UPDATE bot_runtime_index SET lease_expires_at')).toBe(0);
 		// Inference settings are resolved once at admission. Comment reads reuse
 		// them instead of reading the graph version and configuration path again.
 		expect(count(calls, 'FROM inference_graph_users')).toBe(1);

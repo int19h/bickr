@@ -268,10 +268,11 @@ export class AgentLogStore {
 		this.storage.sql.exec('INSERT INTO runtime_state(key, value_json) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json', responsePublicationKey, JSON.stringify(publication));
 	}
 
-	responsePublication(runId: string): ResponsePublication | null {
-		const row = this.storage.sql.exec<{ value_json: string }>("SELECT value_json FROM runtime_state WHERE key = ? AND json_extract(value_json, '$.runId') = ? LIMIT 1", responsePublicationKey, runId).toArray()[0];
+	responsePublication(runId?: string): ResponsePublication | null {
+		const row = this.storage.sql.exec<{ value_json: string }>('SELECT value_json FROM runtime_state WHERE key = ? LIMIT 1', responsePublicationKey).toArray()[0];
 		if (!row) return null;
 		const value = JSON.parse(row.value_json) as ResponsePublication;
+		if (runId !== undefined && value.runId !== runId) return null;
 		if (value.kind !== 'provider_response') throw new RepositoryError('conflict', 'The pending response has an unsupported kind.', 409);
 		return value;
 	}
@@ -306,6 +307,10 @@ export class AgentLogStore {
 
 	latestAttempt(requestId: string): number | null {
 		return this.storage.sql.exec<{ id: number }>('SELECT id FROM inference_attempts WHERE request_id = ? ORDER BY id DESC LIMIT 1', requestId).toArray()[0]?.id ?? null;
+	}
+
+	attemptCount(requestId: string): number {
+		return this.storage.sql.exec<{ count: number }>('SELECT COUNT(*) AS count FROM inference_attempts WHERE request_id = ?', requestId).one().count;
 	}
 
 	reasoningWritersForMessages(messageSeqs: readonly number[]): Map<number, ProviderReasoningWriter> {
@@ -614,8 +619,9 @@ export class AgentLogStore {
 	entries(messages: BotLoopMessage[], source: number | null, activeRunId: string | null = null): AgentLogEntry[] {
 		type References = { seq: number; author_json: string | null; request_id: string | null; session_id: string | null };
 		const refs = new Map(this.storage.sql.exec<References>('SELECT m.seq, m.author_json, m.request_id, s.id AS session_id FROM loop_messages m LEFT JOIN compaction_sessions s ON s.id = m.session_id WHERE m.seq IN (SELECT value FROM json_each(?))', JSON.stringify(messages.map(message => message.seq))).toArray().map(row => [row.seq, row]));
-		const requestPagePredicate = source === null ? '(r.anchor_seq IS NULL OR (m.seq IS NOT NULL AND m.compacted_by IS NULL))' : 'm.compacted_by = ?';
-		const requestBindings = source === null ? [] : [source];
+		const publication = this.responsePublication();
+		const requestPagePredicate = source === null ? '(r.id = ? OR r.anchor_seq IS NULL OR (m.seq IS NOT NULL AND m.compacted_by IS NULL))' : 'm.compacted_by = ?';
+		const requestBindings = source === null ? [publication?.requestId ?? null] : [source];
 		type UnlinkedRequest = RequestRow & { attempt_id: number | null; partial_response: string | null; outcome_json: string | null };
 		const unlinked = this.storage.sql.exec<UnlinkedRequest>(`SELECT r.*, a.id AS attempt_id, a.partial_response, a.outcome_json
 		 FROM inference_requests r LEFT JOIN loop_messages m ON m.seq = r.anchor_seq
@@ -640,15 +646,19 @@ export class AgentLogStore {
 			return [{ kind: 'message', position: message.position ?? message.seq, message,
 				...(writer?.kind === 'known' ? { summaryModel: writer.responseModel || writer.requestedModel } : {}), author: this.pageAuthor(ref?.author_json ?? null, message), requestId: ref?.request_id ?? null, sessionId: ref?.session_id ?? null, attempts: ref?.request_id ? summary(ref.request_id) : null }];
 		});
-		const live = source === null ? unlinked.filter(row => row.state === 'pending' || row.state === 'succeeded') : [];
+		// A settled reply can wait for publication even though its request has failed.
+		const isPublishing = (row: UnlinkedRequest) => row.id === publication?.requestId && row.attempt_id === publication.attemptId;
+		const isLive = (row: UnlinkedRequest) => source === null && (row.state !== 'failed' || isPublishing(row));
+		const hasResponse = (row: UnlinkedRequest) => row.state === 'succeeded' || isPublishing(row);
+		const live = unlinked.filter(isLive);
 		const partials = this.chunkTexts(live.flatMap(row => row.attempt_id !== null && row.partial_response ? [row.attempt_id] : []), 'partial');
-		const responses = this.chunkTexts(live.flatMap(row => row.attempt_id !== null && row.state === 'succeeded' && row.outcome_json !== null ? [row.attempt_id] : []), 'outcome');
+		const responses = this.chunkTexts(live.flatMap(row => row.attempt_id !== null && hasResponse(row) && row.outcome_json !== null ? [row.attempt_id] : []), 'outcome');
 		for (const row of unlinked) {
-			if ((row.state === 'pending' || row.state === 'succeeded') && source === null) {
-				const outcome = row.state === 'succeeded' && row.outcome_json !== null ? readLogAttemptOutcome(responses.get(row.attempt_id!) ?? row.outcome_json) : null;
+			if (isLive(row)) {
+				const outcome = hasResponse(row) && row.outcome_json !== null ? readLogAttemptOutcome(responses.get(row.attempt_id!) ?? row.outcome_json) : null;
 				const response = outcome?.kind === 'success' ? outcome.response : outcome?.kind === 'interrupted' ? outcome.response ?? null : null;
 				entries.push({ kind: 'live', position: Number.MAX_SAFE_INTEGER, requestId: row.id, runId: row.run_id, attempts: summary(row.id), partialResponse: row.attempt_id !== null ? this.partialText(row.attempt_id, row.partial_response, partials.get(row.attempt_id)) : null, response, attemptId: row.attempt_id ?? undefined, deltaRevision: [...this.liveAttempts.values()].find(attempt => attempt.attemptId === row.attempt_id)?.revision ?? 0 });
-			} else if (row.state === 'failed') entries.push({ kind: 'notice', position: row.position, notice: { kind: 'request_failed', requestId: row.id, attempts: summary(row.id) } });
+			} else if (row.state === 'failed' && !isPublishing(row)) entries.push({ kind: 'notice', position: row.position, notice: { kind: 'request_failed', requestId: row.id, attempts: summary(row.id) } });
 		}
 		const outcomeKind = "COALESCE(CASE WHEN json_valid(s.outcome_json) THEN json_extract(s.outcome_json, '$.kind') END, 'failed')";
 		const completedOutcome = `((${outcomeKind}) IN ('succeeded', 'partial'))`;

@@ -3,6 +3,16 @@ import type { BotRuntimeEvent } from "@bickr/shared/model";
 import { runtimeActivities } from "./runtime-activity-formatting";
 
 describe("runtimeActivities", () => {
+	it("distinguishes a compact vote batch from a single cleared vote", () => {
+		const votes = [{ commentId: 'cmt_a', value: 1 }, { commentId: 'cmt_b', value: -1 }];
+		const activities = runtimeActivities([{ seq: 1, runId: 'run', type: 'tool_result', createdAt: '2026-01-01', tokenEstimate: 0,
+			payload: { name: 'vote', result: { kind: 'votes', votes } },
+		}]);
+		expect(activities[0]?.title).toBe('2 votes recorded');
+		expect(activities[0]?.body).toContain('Upvote');
+		expect(activities[0]?.body).toContain('Downvote');
+	});
+
 	it("labels unknown website outcomes without a success envelope", () => {
 		const activities = runtimeActivities([{ seq: 1, runId: 'run', type: 'tool_result', createdAt: '2026-01-01', tokenEstimate: 0,
 			payload: { name: 'reply_to_comment', outcome: 'unknown', args: { commentId: 'target' }, result: { kind: 'outcome_unknown', message: 'Check the website.' } },
