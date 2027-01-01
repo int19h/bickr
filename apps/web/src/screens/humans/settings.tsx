@@ -32,14 +32,20 @@ import { AccountCredentials } from "./credentials";
 
 type UserMutationResponse = { profile: UserProfile };
 
+const {
+	"inferenceSettings.translation.enabled": _translationEnabled,
+	"inferenceSettings.translation.prompt": _translationPrompt,
+	...publicProfileEditFields
+} = profileEditFields;
+
 export type ProfileDraft = {
 	handle: string;
 	language: string;
 	uiLocale: string;
 	displayName: string;
 	/** Prompt-adjacent translation data stays here; inference does not. */
-	translationEnabled: boolean;
-	translationPrompt: string;
+	translationEnabled?: boolean;
+	translationPrompt?: string;
 };
 
 export function ProfileScreen({
@@ -62,10 +68,16 @@ export function ProfileScreen({
 	user: PublicUser;
 }) {
 	const [profile, setProfile] = useState<UserProfile | null>(null);
+	const privateProfile = profile?.id === user.id ? profile : null;
 	const edit = useOwnerEdit<PublicUser | UserProfile, ProfileDraft>({
-		source: profile?.id === user.id ? profile : user,
-		fields: profileEditFields,
+		source: privateProfile ?? user,
+		fields: privateProfile ? profileEditFields : publicProfileEditFields,
 		fromSource: source => "inferenceSettings" in source ? profileDraftFromProfile(source) : profileDraftFromUser(source),
+		fillUnloaded: (draft, incoming) => ({
+			...draft,
+			translationEnabled: draft.translationEnabled ?? incoming.translationEnabled,
+			translationPrompt: draft.translationPrompt ?? incoming.translationPrompt,
+		}),
 		toInput: profileEditInput, onSave,
 		project: source => {
 			if (!("inferenceSettings" in source)) return source;
@@ -324,7 +336,8 @@ export function ProfileScreen({
 						<div className="field-stack">
 							<label className="checkbox-line">
 								<input
-									checked={draft.translationEnabled}
+									checked={draft.translationEnabled ?? false}
+									disabled={draft.translationEnabled === undefined}
 									onChange={(event) => setDraft((current) => ({ ...current, translationEnabled: event.target.checked }))}
 									type="checkbox"
 								/>
@@ -334,10 +347,11 @@ export function ProfileScreen({
 							<Field editField="inferenceSettings.translation.prompt" help="Sent with the source text for each translation request." label="Translation prompt">
 								<textarea
 									className="textarea"
+									disabled={draft.translationPrompt === undefined}
 									onChange={(event) => setDraft((current) => ({ ...current, translationPrompt: event.target.value }))}
 									placeholder={factoryText(automaticInstructionLocale(draft.language)).format("factory.translationPrompt")}
 									rows={4}
-									value={draft.translationPrompt}
+									value={draft.translationPrompt ?? ""}
 								/>
 							</Field>
 							{savedTranslationEnabled ?
@@ -465,8 +479,6 @@ function profileDraftFromUser(user: PublicUser): ProfileDraft {
 		language: languageDraftValue(user.language, textLang(user.displayName) ?? defaultLanguageTag),
 		uiLocale: user.uiLocale ?? "system",
 		displayName: textValue(user.displayName),
-		translationEnabled: false,
-		translationPrompt: "",
 	};
 }
 
@@ -497,7 +509,7 @@ function profileEditInput(draft: ProfileDraft): UpdateUserProfileInput {
 		inferenceSettings: {
 			translation: {
 				enabled: draft.translationEnabled,
-				prompt: draft.translationPrompt.trim() ? localizedText(draft.translationPrompt, language) : null,
+				prompt: draft.translationPrompt?.trim() ? localizedText(draft.translationPrompt, language) : null,
 			},
 		},
 	};

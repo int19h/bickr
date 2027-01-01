@@ -1743,9 +1743,10 @@ async function updateBot(
 	assertContextWindowTokens(updated.tickSettings.contextWindowTokens);
 	assertTickTokenBudget(updated.tickSettings);
 	const effectiveUpdated = canInheritProfile ? await effectiveBotDocument(kv, db, updated) : effectiveStandaloneBot(updated);
-	const previous = canInheritProfile ? await effectiveBotDocument(kv, db, bot) : bot;
-	const personalForumId = previous.handle !== effectiveUpdated.handle || previous.language !== effectiveUpdated.language ||
-		!localizedTextEqual(previous.displayName, effectiveUpdated.displayName)
+	const profileChanged = bot.handle !== updated.handle || bot.language !== updated.language || !localizedTextEqual(bot.displayName, updated.displayName);
+	const previous = canInheritProfile && profileChanged ? await effectiveBotDocument(kv, db, bot) : bot;
+	const personalForumId = profileChanged && (previous.handle !== effectiveUpdated.handle || previous.language !== effectiveUpdated.language ||
+		!localizedTextEqual(previous.displayName, effectiveUpdated.displayName))
 		? (await db.prepare(
 			`SELECT forum_id AS id FROM forums_index WHERE personal_bot_id = ? AND deleted_at IS NULL LIMIT 1`,
 		).bind(bot.id).first<{ id: string }>())?.id

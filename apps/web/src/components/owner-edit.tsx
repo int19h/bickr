@@ -119,6 +119,13 @@ export function useOwnerEdit<T extends EditSource, Draft>({
 
 	function draftValues(draft: Draft) { return editValues(fields, toInput(draft)); }
 	function diff(base: Draft, draft: Draft) { return changesFrom(draftValues(base), draftValues(draft)); }
+	function adoptSaved(source: T, draft: Draft, path: string, value: EditValue): Draft {
+		const withValue = (value: EditValue) => fromSource(
+			useSavedValue?.(source, path, value) ?? withSavedEditValue(source, fields, path, value),
+		);
+		const previous = draftValues(draft)[path];
+		return retainEdits(withValue(previous === undefined ? absent : previous), withValue(value), draft);
+	}
 
 	useEffect(() => {
 		mounted.current = true;
@@ -133,6 +140,7 @@ export function useOwnerEdit<T extends EditSource, Draft>({
 		} else if (fillUnloaded && !saving.current) {
 			update({
 				...current,
+				source: incoming.source,
 				base: fillUnloaded(current.base, incoming.base),
 				draft: fillUnloaded(current.draft, incoming.draft),
 				expected: { ...incoming.expected, ...current.expected },
@@ -174,7 +182,11 @@ export function useOwnerEdit<T extends EditSource, Draft>({
 			if (!mounted.current || scope.current !== id) return null;
 			const notice = noticeFor(error);
 			const latest = stateRef.current;
-			update({ ...latest, notice, expected: notice.kind === "changed" ? { ...latest.expected, ...notice.values } : latest.expected });
+			if (notice.kind === "changed") {
+				let base = latest.base;
+				for (const [path, value] of Object.entries(notice.values)) base = adoptSaved(latest.source, base, path, value);
+				update({ ...latest, base, notice, expected: { ...latest.expected, ...notice.values } });
+			} else update({ ...latest, notice });
 			return null;
 		} finally {
 			saving.current = false;
@@ -185,19 +197,10 @@ export function useOwnerEdit<T extends EditSource, Draft>({
 	function useSaved(path: string, value: EditValue) {
 		const latest = stateRef.current;
 		if (latest.notice?.kind !== "changed") return;
-		const withValue = (value: EditValue) => fromSource(
-			useSavedValue?.(latest.source, path, value) ?? withSavedEditValue(latest.source, fields, path, value),
-		);
-		const replacement = withValue(value);
-		const adopt = (draft: Draft) => {
-			const previous = draftValues(draft)[path];
-			return retainEdits(withValue(previous === undefined ? absent : previous), replacement, draft);
-		};
 		const { [path]: _removed, ...values } = latest.notice.values;
 		update({
 			...latest,
-			base: adopt(latest.base),
-			draft: adopt(latest.draft),
+			draft: adoptSaved(latest.source, latest.draft, path, value),
 			notice: Object.keys(values).length ? { kind: "changed", values } : null,
 		});
 	}

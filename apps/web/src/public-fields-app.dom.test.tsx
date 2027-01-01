@@ -2587,7 +2587,10 @@ describe("participant detail visits", () => {
 			if (targetDenial) routes.set(`GET ${scoutDetailPath}`, () => errJson("forbidden", "Forbidden", 403));
 			if (kind === "failed") routes.set(`GET ${scoutDetailPath}`, outage);
 			await navigateTo("/w/primary/u/scout/avatar");
-			if (kind === "dirty") await setControlValue(textareaWith("Before")!, "Avatar draft");
+			if (kind === "dirty") {
+				await waitForUi(() => Boolean(textareaWith("Before")));
+				await setControlValue(textareaWith("Before")!, "Avatar draft");
+			}
 			const reads = (path: string) => requests.filter((request) => request === `GET ${path}`).length;
 			const ownerBefore = reads(scoutDetailPath);
 			const publicBefore = reads(scoutPublicPath);
@@ -4429,5 +4432,119 @@ describe("dismissed notification paging", () => {
 		expect(worldLoads().filter((item) => item.offset > 0).map((item) => item.offset)).toEqual([unchangedOffset]);
 		expect(titles()).toEqual(["Notice 101", "Notice 102", "Notice 103"]);
 		expect(summarySpans()[0]).toBe("3 unread");
+	});
+});
+
+describe("owner edit review regressions", () => {
+	it.each(["primary", "second"])("keeps a later draft on /w/%s/edit after a late world rename", async (nextHandle) => {
+		const { routes, primary, second, requests } = participantFixture();
+		for (const world of [primary, second]) routes.set(`GET /api/me/worlds/${world.id}`, () => okJson({ world }));
+		const nextWorld = nextHandle === "primary" ? primary : second;
+		const pending = holdResponse();
+		routes.set("PATCH /api/worlds/primary", () => pending.promise);
+		await openApp("/w/primary/edit");
+		await waitForUi(() => Boolean(textareaWith(primary.description.text)));
+		const handle = [...box.querySelectorAll<HTMLInputElement>("input")].find(input => input.value === "primary")!;
+		await setControlValue(handle, "new-primary");
+		await click("Save changes");
+		await navigateTo("/");
+		await navigateTo(`/w/${nextHandle}/edit`);
+		await waitForUi(() => Boolean(textareaWith(nextWorld.description.text)));
+		await setControlValue(textareaWith(nextWorld.description.text)!, "Later world draft");
+		await pending.resolve(okJson({ world: { ...primary, handle: "new-primary" } }));
+		await flushUi();
+		expect(location.pathname).toBe(`/w/${nextHandle}/edit`);
+		expect(textareaWith("Later world draft")).toBeDefined();
+		const canonicalHandle = nextHandle === "primary" ? "new-primary" : nextHandle;
+		const savePath = `PATCH /api/worlds/${canonicalHandle}`;
+		routes.set(savePath, () => okJson({ world: {
+			...nextWorld, handle: canonicalHandle, description: localizedText("Later world draft", en),
+		} }));
+		await click("Save changes");
+		expect(requests).toContain(savePath);
+	});
+
+	it("keeps an avatar dialog open on the current edit page after a rename", async () => {
+		const { routes, primary } = participantFixture();
+		routes.set(`GET /api/me/worlds/${primary.id}`, () => okJson({ world: primary }));
+		const pending = holdResponse();
+		routes.set("PATCH /api/worlds/primary", () => pending.promise);
+		await openApp("/w/primary/edit");
+		const uploadAvatar = () => box.querySelector<HTMLButtonElement>("button[title='Upload avatar']");
+		await waitForUi(() => uploadAvatar()?.disabled === false);
+		const handle = [...box.querySelectorAll<HTMLInputElement>("input")].find(input => input.value === "primary")!;
+		await setControlValue(handle, "new-primary");
+		await click("Save changes");
+		expect(uploadAvatar()?.disabled).toBe(false);
+		await act(async () => uploadAvatar()!.click());
+		const avatarUrl = () => document.querySelector<HTMLInputElement>('[aria-modal="true"] input[placeholder="https://example.com/avatar.png"]');
+		await setControlValue(avatarUrl()!, "https://example.com/draft.png");
+		await pending.resolve(okJson({ world: { ...primary, handle: "new-primary" } }));
+		await flushUi();
+		expect(location.pathname).toBe("/w/primary/edit");
+		expect(avatarUrl()?.value).toBe("https://example.com/draft.png");
+	});
+
+	it("loads private profile fields and expectations into a draft with a name edit", async () => {
+		const { alice, routes } = participantFixture();
+		await openApp("/me/bots");
+		const pending = holdResponse();
+		routes.set("GET /api/me/profile", () => pending.promise);
+		await navigateTo("/me/profile");
+		const nameInput = () => [...box.querySelectorAll<HTMLInputElement>("input")].find(input => input.value === "Alice");
+		await waitForUi(() => Boolean(nameInput()));
+		const name = nameInput()!;
+		await setControlValue(name, "Alice changed");
+		await pending.resolve(okJson({ profile: {
+			...alice, createdAt: now, updatedAt: now,
+			inferenceSettings: { translation: { enabled: true, prompt: localizedText("Saved translation", en) } },
+		} }));
+		await flushUi();
+
+		const attempts: OwnerEdit[] = [];
+		routes.set("PATCH /api/me/profile", init => {
+			attempts.push(JSON.parse(String(init?.body)));
+			return outage();
+		});
+		const translationEnabled = box.querySelector<HTMLInputElement>(".checkbox-line input")!;
+		expect(translationEnabled.checked).toBe(true);
+		await act(async () => translationEnabled.click());
+		await setControlValue(textareaWith("Saved translation")!, "Replacement translation");
+		await click("Save profile");
+		expect(name.value).toBe("Alice changed");
+		expect(attempts[0]).toMatchObject({
+			changes: {
+				displayName: "Alice changed", "inferenceSettings.translation.enabled": false,
+				"inferenceSettings.translation.prompt": "Replacement translation",
+			},
+			expected: {
+				displayName: "Alice", "inferenceSettings.translation.enabled": true,
+				"inferenceSettings.translation.prompt": "Saved translation",
+			},
+		});
+	});
+
+	it("sends the original text as an edit after a conflict shows a new base", async () => {
+		const { scout, routes } = participantFixture();
+		const original = scout.prompt!.text;
+		const attempts: OwnerEdit[] = [];
+		routes.set(`PATCH ${scoutDetailPath}`, init => {
+			attempts.push(JSON.parse(String(init?.body)));
+			return attempts.length === 1 ? Response.json({
+				ok: false, error: "conflict", message: "Changed",
+				details: { editCause: "changed", editConflicts: { prompt: "Third party" } },
+			}, { status: 409 }) : okJson({ bot: scout });
+		});
+		await openApp(scoutEditPath);
+		await waitForUi(() => Boolean(textareaWith(original)));
+		await setControlValue(textareaWith(original)!, "My prompt");
+		await click("Save changes");
+		await setControlValue(textareaWith("My prompt")!, original);
+		await setControlValue(textareaWith(scout.shortBio.text)!, "Changed bio");
+		await click("Save changes");
+		expect(attempts[1]).toMatchObject({
+			changes: { prompt: original, shortBio: "Changed bio" },
+			expected: { prompt: "Third party" },
+		});
 	});
 });

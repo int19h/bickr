@@ -2271,11 +2271,7 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 			},
 		);
 
-		it("updateWorld (base 3a2576ad parity): completing a world rename returns to /w/public-v2/edit across forum, drawing, and bot-loop views", async () => {
-			// Recorded base 3a2576ad results (code-r6-routes-contrast-base.out, code-r8-drawing-base.out,
-			// code-r8-subroute-base.out, code-r8-close-base.out):
-			// completing a world rename started on /w/public/edit opens "/w/public-v2/edit" with heading "Edit world",
-			// clears any descendant query parameters, and closes any open drawing viewer.
+		it("keeps the current forum, drawing, and bot-loop views after a late world rename", async () => {
 			vi.useFakeTimers();
 			const startHeldWorldRename = async (h: ReturnType<typeof setupVisitHarness>) => {
 				window.history.replaceState(null, "", "/w/public/edit");
@@ -2308,9 +2304,9 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 					h1.pendingWorldPatches.pop()!.resolve(okJson({ world: { ...world, handle: "public-v2" } }));
 					await Promise.resolve();
 				});
-				expect(window.location.pathname).toBe("/w/public-v2/edit");
+				expect(window.location.pathname).toBe("/w/public/f/general");
 				expect(window.location.search).toBe("");
-				expect(box.querySelector("h1")?.textContent).toContain("Edit world");
+				expect(box.querySelector<HTMLInputElement>(".forum-search input")?.value).toBe("alpha");
 				expect(h1.pendingThreadLists).toHaveLength(0);
 			} finally {
 				h1.cleanup();
@@ -2339,11 +2335,10 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 					h2.pendingWorldPatches.pop()!.resolve(okJson({ world: { ...world, handle: "public-v2" } }));
 					await Promise.resolve();
 				});
-				expect(window.location.pathname).toBe("/w/public-v2/edit");
-				expect(window.location.search).toBe("");
-				expect(box.querySelector("h1")?.textContent).toContain("Edit world");
-				expect(document.body.querySelector("[role='dialog']")).toBeNull();
-				expect(window.history.state).toBeNull();
+				expect(window.location.pathname).toBe("/w/public/f/general/t/thr_alpha");
+				expect(window.location.search).toBe("?drawing=thr_alpha_root.0");
+				expect(document.body.querySelector("[role='dialog']")).not.toBeNull();
+				expect(window.history.state).toEqual({ bickrDrawingViewer: true });
 			} finally {
 				h2.cleanup();
 			}
@@ -2370,9 +2365,8 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 					h3.pendingWorldPatches.pop()!.resolve(okJson({ world: { ...world, handle: "public-v2" } }));
 					await Promise.resolve();
 				});
-				expect(window.location.pathname).toBe("/w/public-v2/edit");
-				expect(window.location.search).toBe("");
-				expect(box.querySelector("h1")?.textContent).toContain("Edit world");
+				expect(window.location.pathname).toBe("/w/public/u/alpha-bot/loop");
+				expect(window.location.search).toBe("?inference=7&sourceBot=bot_src&runId=run_1&page=2&view=chat");
 			} finally {
 				h3.cleanup();
 			}

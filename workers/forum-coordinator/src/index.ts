@@ -707,17 +707,12 @@ async function handleForumCoordinatorMutation(
 		const generated = row.description === previous.description.text && row.descriptionLang === previous.description.lang;
 		const description = generated ? next.description.text : row.description;
 		const descriptionLang = generated ? next.description.lang : row.descriptionLang;
-		const stale = env.BICKR_D1.prepare(
-			`UPDATE objects_index SET index_version = 0 WHERE object_id = ? AND deleted_at IS NULL`,
-		).bind(forumId);
 		if (language !== row.language || description !== row.description || descriptionLang !== row.descriptionLang) {
 			await env.BICKR_D1.batch([
 				env.BICKR_D1.prepare(`UPDATE forums_index SET language = ?, description = ?, description_lang = ?, updated_at = ?
 					WHERE forum_id = ? AND deleted_at IS NULL`).bind(language, description, descriptionLang, updatedAt, forumId),
-				stale,
+				env.BICKR_D1.prepare(`UPDATE objects_index SET index_version = 0 WHERE object_id = ? AND deleted_at IS NULL`).bind(forumId),
 			]);
-		} else {
-			await stale.run();
 		}
 		await repairOwnedObjectIndex(env, { entityType: "forum", id: forumId, documentUpdatedAt: updatedAt });
 		return ok(true);

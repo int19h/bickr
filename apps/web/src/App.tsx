@@ -56,7 +56,6 @@ import {
 	publicUserFromProfile,
 	renameThreadDocuments,
 	profileWithPreservedTranslationInference,
-	routeWithRenamedWorld,
 	sortBotsForCascadeDelete,
 	throwApiError,
 	translationContextValue,
@@ -282,6 +281,7 @@ function App() {
 		refreshParticipants: (bots: readonly BotListItem[]) => void;
 	} | null>(null);
 	const navigationVersionRef = useRef(0);
+	const renamedWorldVisit = useRef<{ handle: string; id: string } | null>(null);
 	const participantVisitRef = useRef({ version: 0, target: participantRouteOf(initialRoute) });
 	const [cloneChoice, setCloneChoice] = useState<ParticipantIdentity | null>(null);
 	const deletedBotIds = useRef(new Set<string>());
@@ -591,18 +591,22 @@ function App() {
 	}, [effectiveUiLocale]);
 
 	const accessDenied = ownerListDenied(ownedBotsRead);
-	const activeListWorldId = worlds.find((world) => world.handle === activeWorldHandle)?.id;
+	const retainedWorldId = renamedWorldVisit.current?.handle === activeWorldHandle ? renamedWorldVisit.current.id : undefined;
+	const activeListWorld = worlds.find((world) => world.handle === activeWorldHandle)
+		?? worlds.find((world) => world.id === retainedWorldId);
+	const activeListWorldId = activeListWorld?.id;
+	const activeListWorldHandle = activeListWorld?.handle;
 	useEffect(() => {
-		if (!activeWorldHandle || !activeListWorldId) return;
-		void loadForums(activeWorldHandle);
-		void loadWorldBots(activeWorldHandle);
-	}, [activeWorldHandle, activeListWorldId, session.authenticated, session.user?.id, session.user?.profileComplete]);
+		if (!activeListWorldHandle) return;
+		void loadForums(activeListWorldHandle);
+		void loadWorldBots(activeListWorldHandle);
+	}, [activeListWorldHandle, activeListWorldId, session.authenticated, session.user?.id, session.user?.profileComplete]);
 
 	useEffect(() => {
-		if (activeWorldHandle && activeListWorldId && session.user?.profileComplete && !accessDenied) {
-			void loadBotGroups(activeWorldHandle);
+		if (activeListWorldHandle && session.user?.profileComplete && !accessDenied) {
+			void loadBotGroups(activeListWorldHandle);
 		}
-	}, [activeWorldHandle, activeListWorldId, session.user?.id, session.user?.profileComplete, accessDenied]);
+	}, [activeListWorldHandle, activeListWorldId, session.user?.id, session.user?.profileComplete, accessDenied]);
 
 	useEffect(() => {
 		if (!session.authenticated || !session.user) {
@@ -689,8 +693,8 @@ function App() {
 	}, [botsByWorld, currentViewerId, forumsByWorld, ownedBots, ownedBotsRead.kind, session.user, worldBotsRead, worlds]);
 
 	const activeWorld = useMemo(
-		() => worldViews.find((world) => world.handle === activeWorldHandle) ?? null,
-		[activeWorldHandle, worldViews],
+		() => worldViews.find((world) => world.id === activeListWorldId) ?? null,
+		[activeListWorldId, worldViews],
 	);
 	const activeForums = activeWorld ? (forumsByWorld[activeWorld.handle] ?? []) : [];
 	const activeForum = activeForums.find((forum) => forum.handle === activeForumHandle) ?? null;
@@ -715,10 +719,12 @@ function App() {
 	const activeThreads = activeForumVisit?.shown?.threads ?? [];
 	const activeThread = activeThreadId ? (threadDocuments[activeThreadId] ?? null) : null;
 	const isParticipantRoute = isParticipantView(route);
-	const routeTarget = participantRouteOf({ route, worldHandle: activeWorldHandle, botHandle: activeBotHandle });
+	const visitTarget = participantRouteOf({ route, worldHandle: activeWorldHandle, botHandle: activeBotHandle });
+	const routeTarget = visitTarget && retainedWorldId && activeListWorldHandle
+		? { ...visitTarget, homeWorldHandle: activeListWorldHandle } : visitTarget;
 	const visitVersion = participantVisitRef.current.version;
 	const currentVisit = () => viewerGeneration === viewerGenerationRef.current && visitVersion === participantVisitRef.current.version;
-	const publicScope = routeTarget && participantEntryReady ? participantScope(viewerGeneration, visitVersion, routeTarget) : null;
+	const publicScope = visitTarget && participantEntryReady ? participantScope(viewerGeneration, visitVersion, visitTarget) : null;
 	const publicRead = useDetailRead(
 		publicScope, (signal) => readPublicDetail(routeTarget!, signal),
 		{
@@ -864,7 +870,9 @@ function App() {
 			refreshWorld: (world, previousHandle) => {
 				const handles = [world.handle, previousHandle];
 				const sourceWorld = activeOwnedBot?.cloneSource?.sourceWorldId;
-				if (currentVisit() && routeTarget && (handles.includes(routeTarget.homeWorldHandle) || knownParticipant?.homeWorldId === world.id
+				const retainedRoute = renamedWorldVisit.current?.id === world.id && renamedWorldVisit.current.handle === routeTarget?.homeWorldHandle;
+				if (currentVisit() && retainedRoute) publicRead.invalidate();
+				else if (currentVisit() && routeTarget && (handles.includes(routeTarget.homeWorldHandle) || knownParticipant?.homeWorldId === world.id
 					|| activePublicBot?.homeWorldId === world.id || sourceWorld === world.id
 					|| (activePublicBot?.cloneSource && handles.includes(activePublicBot.cloneSource.worldHandle)))) {
 					void publicRead.refreshAutomatically();
@@ -1049,6 +1057,7 @@ function App() {
 
 	function applyRoute(parsed: ParsedRoute): void {
 		navigationVersionRef.current += 1;
+		if (renamedWorldVisit.current?.handle !== parsed.worldHandle) renamedWorldVisit.current = null;
 		const previousParticipant = participantVisitRef.current.target;
 		const nextParticipant = participantRouteOf(parsed);
 		if (previousParticipant !== nextParticipant &&
@@ -2330,6 +2339,7 @@ function App() {
 			return null;
 		}
 		let savedResult: WorldSummary | null = null;
+		const navigation = navigationVersionRef.current;
 		const ok = await submit(async () => {
 			const result = await updateResponse(input, () => api<{ world: WorldSummary }>(`/api/worlds/${encodeURIComponent(worldHandle)}`, {
 				method: "PATCH",
@@ -2340,6 +2350,13 @@ function App() {
 			if (isOwnerEdit(input) && savedWorld.id !== input.id) return "";
 			savedResult = savedWorld;
 			const renamed = savedWorld.handle !== worldHandle;
+			const sameWorld = activeWorldHandleRef.current === worldHandle;
+			const replaceEditUrl = sameWorld && routeRef.current === "world-edit" && navigationVersionRef.current === navigation
+				&& !document.querySelector('[aria-modal="true"]');
+			if (renamed && sameWorld && !replaceEditUrl) {
+				// Keep the current page and its local draft mounted until the owner leaves.
+				renamedWorldVisit.current = { handle: worldHandle, id: savedWorld.id };
+			}
 			applySavedWorld(savedWorld, worldHandle);
 			if (renamed) {
 				setForumsByWorld((current) => {
@@ -2351,26 +2368,12 @@ function App() {
 					}
 					return next;
 				});
-				// The new route starts its own reads. Retire the old handle's copies.
+				setCreateBotWorldHandle((current) => current === worldHandle ? savedWorld.handle : current);
+				// The canonical handle starts its own reads. Retire the old copies.
 				setBotsByWorld(({ [worldHandle]: _old, ...rest }) => rest);
 				setBotGroupsByWorld(({ [worldHandle]: _old, ...rest }) => rest);
 				setThreadDocuments((current) => renameThreadDocuments(current, { worldHandle, nextWorldHandle: savedWorld.handle }));
-				if (activeWorldHandle === worldHandle) {
-					navigate(routeWithRenamedWorld(
-						{
-							route,
-							worldHandle,
-							forumHandle: activeForumHandle ?? undefined,
-							threadId: activeThreadId ?? undefined,
-							commentId: activeCommentId ?? undefined,
-							botHandle: activeBotHandle ?? undefined,
-							botProfileTab: activeBotProfileTab,
-							botActivityId: activeBotActivityId ?? undefined,
-							worldTab: activeWorldTab,
-						},
-						savedWorld.handle,
-					), true);
-				}
+				if (replaceEditUrl) navigate({ route: "world-edit", worldHandle: savedWorld.handle }, true);
 			}
 			return `Saved world ${savedWorld.handle}.`;
 		});
