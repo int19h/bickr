@@ -1,4 +1,3 @@
-import { requireMaintenanceDisabled } from "@bickr/shared/maintenance";
 import { RepositoryError } from "@bickr/shared/repository";
 import { botServiceIssue } from "@bickr/shared/bot-service-issues";
 import { isD1UniqueConstraintError } from "@bickr/shared/d1-errors";
@@ -94,9 +93,6 @@ export async function commitThreadMutation(storage: DurableObjectStorage, db: D1
 	// Non-thread operations must remain small. Thread responses always use the
 	// explicit compact descriptor supplied by their response producer.
 	if (!plan.reply && new TextEncoder().encode(plan.response.body).byteLength > 65_536) throw new Error("Mutation receipt exceeds its size bound.");
-	// Staging can wait on KV and D1 after queue admission. Recheck before
-	// publishing the wake or committing the plan, including a creation handoff.
-	await requireMaintenanceDisabled(db);
 	// Discovery is published first. A recovery request must pass this same
 	// coordinator queue, so it cannot clear the wake while commit is in flight.
 	await db.prepare(`INSERT INTO thread_mutation_wakes (coordinator_id, next_attempt_at) VALUES (?, ?)
