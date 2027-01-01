@@ -2483,6 +2483,7 @@ describe("participant detail visits", () => {
 			bot: { ...scout, displayName: localizedText("Changed Scout", en) },
 		}));
 		await openApp(kind === "avatar" ? "/w/primary/u/scout" : scoutEditPath);
+		await waitForUi(() => kind === "avatar" ? Boolean(findButton(box, "Delete avatar")) : Boolean(box.querySelector(".source-link-action")));
 		const publicReply = holdResponse();
 		const ownerReply = holdResponse();
 		routes.set(`GET ${scoutPublicPath}`, () => publicReply.promise);
@@ -4436,6 +4437,66 @@ describe("dismissed notification paging", () => {
 });
 
 describe("owner edit review regressions", () => {
+	it.each(["owner projection behind", "owner projection current", "other tab"])(
+		"keeps the participant draft across world handle changes (%s)", async (order) => {
+			const { routes, primary, rows, scout } = participantFixture();
+			const rename = holdResponse();
+			const save = holdResponse();
+			const renamedWorld = { ...primary, handle: "new-primary" };
+			routes.set(`GET /api/me/worlds/${primary.id}`, () => okJson({ world: primary }));
+			routes.set("PATCH /api/worlds/primary", () => rename.promise);
+			const attempts: OwnerEdit[] = [];
+			routes.set(`PATCH ${scoutDetailPath}`, init => {
+				attempts.push(JSON.parse(String(init?.body)));
+				return attempts.length === 1 ? save.promise : okJson({ bot: {
+					...rows.get(scout.id), prompt: localizedText("Still typing", en),
+				} });
+			});
+			if (order !== "other tab") {
+				await openApp("/w/primary/edit");
+				await waitForUi(() => Boolean(textareaWith(primary.description.text)));
+				const handle = [...box.querySelectorAll<HTMLInputElement>("input")].find(input => input.value === primary.handle)!;
+				await setControlValue(handle, renamedWorld.handle);
+				await click("Save changes");
+				await navigateTo(scoutEditPath);
+			} else await openApp(scoutEditPath);
+			await waitForUi(() => Boolean(textareaWith(scout.shortBio.text)));
+			await setControlValue(textareaWith(scout.shortBio.text)!, "Saved bio");
+			const saved = { ...scout, homeWorldHandle: renamedWorld.handle, shortBio: localizedText("Saved bio", en) };
+			if (order !== "other tab") await rename.resolve(okJson({ world: renamedWorld }));
+			await click("Save changes");
+			await setControlValue(textareaWith(scout.prompt!.text)!, "Still typing");
+			rows.set(scout.id, saved);
+			await save.resolve(okJson({ bot: order === "owner projection behind" ? { ...saved, homeWorldHandle: scout.homeWorldHandle } : saved }));
+			await flushUi();
+			expect(location.pathname).toBe(scoutEditPath);
+			expect(textareaWith("Saved bio")).toBeDefined();
+			expect(textareaWith("Still typing")).toBeDefined();
+			await click("Save changes");
+			expect(attempts.map(attempt => attempt.changes)).toEqual([{ shortBio: "Saved bio" }, { prompt: "Still typing" }]);
+			expect(attempts[1]?.id).toBe(scout.id);
+		},
+	);
+
+	it.each(["participant", "owner", "world"])("keeps the draft when a reused address returns a different %s", async (kind) => {
+		const { routes, scout } = participantFixture();
+		await openApp(scoutEditPath);
+		await waitForUi(() => Boolean(textareaWith(scout.shortBio.text)));
+		await setControlValue(textareaWith(scout.shortBio.text)!, "Local draft");
+		const replacement = {
+			...scout,
+			...(kind === "participant" ? { id: "bot_replacement" }
+				: kind === "owner" ? { ownerUserId: "usr_replacement" } : { homeWorldId: "wld_replacement" }),
+			displayName: localizedText("Replacement participant", en),
+		};
+		routes.set(`GET ${scoutPublicPath}`, () => okJson({ bot: ownerPublicDetail(replacement) }));
+		await click("Refresh");
+		await flushUi();
+		expect(location.pathname).toBe(scoutEditPath);
+		expect(textareaWith("Local draft")).toBeDefined();
+		expect(box.textContent).not.toContain("Replacement participant");
+	});
+
 	it.each(["primary", "second"])("keeps a later draft on /w/%s/edit after a late world rename", async (nextHandle) => {
 		const { routes, primary, second, requests } = participantFixture();
 		for (const world of [primary, second]) routes.set(`GET /api/me/worlds/${world.id}`, () => okJson({ world }));

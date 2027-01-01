@@ -31,10 +31,6 @@ export function sameParticipantRoute(left: ParticipantRoute, right: ParticipantR
 	return left.handle === right.handle && left.homeWorldHandle === right.homeWorldHandle;
 }
 
-export function sameParticipant(left: ParticipantIdentity, right: ParticipantIdentity): boolean {
-	return sameParticipantId(left, right) && sameParticipantRoute(left, right);
-}
-
 export function sameParticipantId(left: ParticipantIdentity, right: ParticipantIdentity): boolean {
 	return left.id === right.id && left.ownerUserId === right.ownerUserId && left.homeWorldId === right.homeWorldId;
 }
