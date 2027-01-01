@@ -233,6 +233,7 @@ export async function recordVisit(
 		beforeRound?: (round: number) => Promise<void>;
 		forumResponse?: (request: Request, response: Response) => Promise<Response>;
 		onDelivery?: (sqls: string[]) => Promise<void>;
+		onDispatch?: (sqls: string[], runtime: LocalRuntime) => Promise<void>;
 	} = {},
 ): Promise<{ outcome: VisitOutcome; calls: RecordedStatement[]; deliveryCalls: RecordedStatement[] }> {
 	const calls: RecordedStatement[] = [];
@@ -250,6 +251,7 @@ export async function recordVisit(
 			realWaitUntil.call(state, promise);
 		};
 		const intercepted = interceptD1(originalEnv.BICKR_D1, async (sqls) => {
+			await options.onDispatch?.(sqls, runtime);
 			// D1 counts a batch as one query, so record it once. Delivery has a
 			// separate budget and never depends on which phase ran the background task.
 			(isNotificationDelivery(sqls) ? deliveryCalls : calls).push({ phase, sql: sqls.length === 1 ? sqls[0]! : `BATCH(${sqls.length}) ${sqls.join('; ')}`, site: applicationSite(4), statements: sqls.length });
