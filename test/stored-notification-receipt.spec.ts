@@ -104,11 +104,15 @@ it('journals the included notification and leaves a budget-omitted one pending',
 	const row = (await testEnv.BICKR_D1.prepare("SELECT notification_id AS id FROM notifications WHERE bot_id = ? AND type = 'bootstrap'").bind(botId).first<{ id: string }>())!;
 	const document = await testEnv.BICKR_KV.get(kvKeys.notification(botId, row.id), 'json') as Record<string, unknown>;
 	const omittedId = 'ntf_budget_omitted';
+	const source = `c/${fixture.thread.rootCommentId}`;
 	await testEnv.BICKR_D1.prepare(`INSERT INTO notifications (notification_id, world_id, bot_id, type, source_object_id, status, message, message_lang, created_at, delivered_at, read_at)
-		SELECT ?, world_id, bot_id, type, source_object_id, status, message, message_lang, ?, delivered_at, read_at FROM notifications WHERE notification_id = ?`).bind(omittedId, new Date(Date.now() - 60_000).toISOString(), row.id).run();
+		SELECT ?, world_id, bot_id, 'mention', ?, status, message, message_lang, ?, delivered_at, read_at FROM notifications WHERE notification_id = ?`).bind(omittedId, source, new Date(Date.now() - 60_000).toISOString(), row.id).run();
 	const older = new Date(Date.now() - 60_000).toISOString();
-	await testEnv.BICKR_KV.put(kvKeys.notification(botId, omittedId), JSON.stringify({ ...document, id: omittedId, createdAt: older,
-		event: { kind: 'bootstrap', type: 'bootstrap', bootstrapVersion: 1, id: omittedId, createdAt: older, deliveryReasons: ['bootstrap'], composedMessage: { text: 'X'.repeat(20000), lang: null } } }));
+	const actor = { id: 'other-participant', username: 'u/other-participant', displayName: { text: 'Other', lang: null } };
+	await testEnv.BICKR_KV.put(kvKeys.notification(botId, omittedId), JSON.stringify({ ...document, id: omittedId, createdAt: older, notificationType: 'mention', sourceObjectId: source,
+		event: { kind: 'mention', type: 'comment_created', id: omittedId, createdAt: older, sourceObjectId: source, deliveryReasons: ['mention'], actor,
+			thread: { id: fixture.thread.id, title: { text: 'A thread to read', lang: null } },
+			comment: { id: fixture.thread.rootCommentId, threadId: fixture.thread.id, author: actor, text: { text: 'X'.repeat(7000), lang: null } } } }));
 	const namespace = (env as unknown as { BOT_RUNTIME: DurableObjectNamespace }).BOT_RUNTIME;
 	await runInDurableObject(namespace.get(namespace.idFromName(botId)), async instance => {
 		vi.spyOn(instance as any, 'readCommentTreeTokenBudget').mockResolvedValue(1500);
