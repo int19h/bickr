@@ -40,6 +40,7 @@ import { applyNoteNewlineMigration, inspectNoteNewlineMigration, reviewedNoteRep
 import { ToolBatchOutcomeError } from '../errors';
 import type { VisitAudit } from '@bickr/shared/tool-results';
 import { seenItemsFromToolResultEnvelope } from '@bickr/shared/social';
+import { legacyReplyRoute, runtimeReplyRoute } from '@bickr/shared/runtime-reply';
 import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
 import { botServiceIssue, isCommittedBotServiceIssue, projectPublicBotServiceIssue } from '@bickr/shared/bot-service-issues';
 import { ToolCommittedOutcomeError } from '../errors';
@@ -4997,7 +4998,8 @@ export class BotRuntime {
 						pendingToolCallIds.delete(toolCall.id);
 						this.appendEvent(runId, 'tool_result', { name: canonicalName, args: providerToolArgs(canonicalName, args), mutationIdentity: this.pendingMutationIdentity(runId, toolCall.id), result: outcome, outcome: 'unknown' });
 						appendAssistantToolResultPair(toolCall, attachToolResultView({ role: 'tool', tool_call_id: toolCall.id, content: renderToolResultView(outcomeView, contextWithProducedReferences(context, [outcomeView])) }, outcomeView), 'tool_failure', 'interrupted');
-						if (await recoverUnknownOutcome(error) === 'pause') {
+						const recovery = await recoverUnknownOutcome(error);
+						if (recovery === 'pause' || isRuntimeReplyTool(canonicalName)) {
 							await this.appendSyntheticLimitLogOff(bot, runId, runContext, 'repeated_outcome_unknown');
 							return { logOffCalled: true, spotlightMutationCount, toolCallCount, unknownOutcomeCount, spotlightOutcomeUncertain };
 						}
@@ -7275,6 +7277,9 @@ export class BotRuntime {
 		};
 		const beforeDispatch = () => this.throwIfStopped(runId, runContext.signal);
 		const bindings = this.runDataBindings(beforeDispatch, runContext.signal);
+		const journal = isRuntimeReplyTool(canonicalToolName(name)) ? this.liveness.read() : null;
+		// Use progress covered by the lease renewed before entering the tool.
+		const replyProgressAt = journal?.kind === 'active' && journal.runId === runId ? journal.lastProgressAt : undefined;
 		const tools = new RuntimeTools({
 			env: bindings,
 			notificationDb: this.env.BICKR_D1,
@@ -7285,7 +7290,7 @@ export class BotRuntime {
 			forumService: (path, botId, body, signal, onDispatch) => this.forumService(path, botId, body, signal, () => {
 				beforeMutation();
 				onDispatch?.();
-			}, runContext.inferenceAttribution, invocationId),
+			}, runContext.inferenceAttribution, invocationId, replyProgressAt),
 			vectorSearchBots: (worldId, query, limit) => vectorSearchBots({ ...bindings, AI: this.env.AI, BICKR_SEARCH_VECTORIZE: this.env.BICKR_SEARCH_VECTORIZE }, worldId, query, limit, beforeDispatch),
 			readCommentTreeTokenBudget: this.readCommentTreeTokenBudget.bind(this),
 			resultContextScope: this.resultContextScope.bind(this),
@@ -7329,23 +7334,23 @@ export class BotRuntime {
 		return this.notes.delete(text, id, beforeMutation);
 	}
 
-	private async forumService<T>(path: string, botId: string, body: unknown, signal: AbortSignal, onDispatch: () => void, inferenceAttribution?: InferenceAttribution, invocationId?: string): Promise<T> {
+	private async forumService<T>(path: string, botId: string, body: unknown, signal: AbortSignal, onDispatch: () => void, inferenceAttribution?: InferenceAttribution, invocationId?: string, replyProgressAt?: number): Promise<T> {
 		if (signal.aborted) throw new TickStoppedError();
+		const reply = runtimeReplyRoute.test(path) || legacyReplyRoute.test(path);
+		// Leave 30 seconds to publish the outcome and close the visit before
+		// either its inactivity watchdog or its last renewed lease expires.
+		const start = Date.now();
+		const deadline = Math.min(start, replyProgressAt ?? start) + runInactivityMs - 30_000;
+		const serializedBody = JSON.stringify(body);
+		const headers = new Headers({ 'content-type': 'application/json', 'x-bickr-bot-id': botId });
+		if (inferenceAttribution) headers.set('x-bickr-inference-attribution', inferenceAttributionHeader(inferenceAttribution));
+		addInternalServiceAuthHeader(headers, this.env.INTERNAL_SERVICE_SECRET);
 		let dispatched = false;
-		try {
-		return await withAbortableTimeout(
-			signal,
-			serviceBindingTimeoutMs,
-			() => new RuntimeOperationTimeoutError('The Bickr page request', serviceBindingTimeoutMs),
-			async (timeoutSignal) => {
-				const headers = new Headers({
-					'content-type': 'application/json',
-					'x-bickr-bot-id': botId,
-				});
-				if (inferenceAttribution) headers.set('x-bickr-inference-attribution', inferenceAttributionHeader(inferenceAttribution));
-				const serializedBody = JSON.stringify(body);
-				if (invocationId) headers.set('x-bickr-idempotency-key', await sha256Hex(JSON.stringify([botId, invocationId, path, serializedBody])));
-				addInternalServiceAuthHeader(headers, this.env.INTERNAL_SERVICE_SECRET);
+		const send = (timeoutMs: number) => withAbortableTimeout(signal, timeoutMs,
+			() => new RuntimeOperationTimeoutError('The Bickr page request', timeoutMs), async (timeoutSignal) => {
+				if (invocationId && !headers.has('x-bickr-idempotency-key')) {
+					headers.set('x-bickr-idempotency-key', await sha256Hex(JSON.stringify([botId, invocationId, path, serializedBody])));
+				}
 				const request = new Request(internalServiceUrl(path), {
 						method: 'POST',
 						signal: timeoutSignal,
@@ -7363,8 +7368,8 @@ export class BotRuntime {
 						response,
 						serviceBindingResponseBodyMaxBytes,
 						timeoutSignal,
-						serviceBindingTimeoutMs,
-						() => new RuntimeOperationTimeoutError('The Bickr page response', serviceBindingTimeoutMs),
+						timeoutMs,
+						() => new RuntimeOperationTimeoutError('The Bickr page response', timeoutMs),
 					),
 				);
 				if (!response.ok || payload.ok !== true) {
@@ -7383,16 +7388,31 @@ export class BotRuntime {
 				return payload.data as T;
 			},
 		);
-		} catch (error) {
-			if (!dispatched) {
-				if (error instanceof TickStoppedError || isAbortError(error) || signal.aborted) throw error;
-				throw new ToolPreparationError(error);
+		for (let retry = false; ; retry = true) {
+			try {
+				const timeoutMs = reply ? Math.min(retry ? Infinity : 240_000, deadline - Date.now()) : serviceBindingTimeoutMs;
+				if (timeoutMs <= 0) throw new RuntimeOperationTimeoutError('The Bickr page request', timeoutMs);
+				return await send(timeoutMs);
+			} catch (error) {
+				if (!dispatched) {
+					if (error instanceof TickStoppedError || isAbortError(error) || signal.aborted) throw error;
+					throw new ToolPreparationError(error);
+				}
+				if (error instanceof ToolCommittedOutcomeError) throw error;
+				const issue = error instanceof RepositoryError ? error.details?.botIssue : undefined;
+				const refused = (error instanceof RepositoryError && (issue || error.status < 500))
+					|| (error instanceof ServiceBusyError && error.code === 'service_busy');
+				if (!retry && refused && (!reply || issue?.key !== 'issue.service.mutationRecoveryPending')) throw error;
+				const unknown = error instanceof ToolOutcomeUnknownError ? error : new ToolOutcomeUnknownError(error);
+				if (!reply || retry || !invocationId || signal.aborted || deadline - Date.now() <= 1_000) throw unknown;
+				try {
+					await waitUnlessStopped(1_000, signal);
+				} catch (stop) {
+					throw new ToolOutcomeUnknownError(stop);
+				}
+				// A later refusal cannot settle the original ambiguous attempt.
+				// Re-send the very same command with the same authorization and key.
 			}
-			// Structured refusals are known outcomes; a lost response, timeout or
-			// server failure after dispatch cannot establish whether a write committed.
-			if (error instanceof ToolOutcomeUnknownError || error instanceof ToolCommittedOutcomeError || (error instanceof RepositoryError && (error.details?.botIssue || error.status < 500))) throw error;
-			if (error instanceof ServiceBusyError && error.code === 'service_busy') throw error;
-			throw new ToolOutcomeUnknownError(error);
 		}
 	}
 
@@ -10092,6 +10112,10 @@ export function parseSpotlightSyntheticContext(text: string): SpotlightSynthetic
 			.map(spotlightIncludedContentFromRecord)
 			.filter((item): item is SpotlightIncludedContent => Boolean(item)),
 	};
+}
+
+function isRuntimeReplyTool(name: string): boolean {
+	return name === 'reply_to_comment' || name === 'make_additional_reply_to_the_same_comment';
 }
 
 function spotlightIncludedContentFromRecord(record: Record<string, unknown>): SpotlightIncludedContent | null {

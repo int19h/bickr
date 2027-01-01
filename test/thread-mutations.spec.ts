@@ -5,7 +5,8 @@ import { readThread } from "@bickr/shared/social";
 import { botServiceIssue, botServiceIssueManifest, isCommittedBotServiceIssue } from "@bickr/shared/bot-service-issues";
 import { RepositoryError } from "@bickr/shared/repository";
 import { parseInstructionIssue } from "@bickr/shared/instruction-issues";
-import { type ForumDocument } from "@bickr/shared/model";
+import { type ForumDocument, type CommentDocument } from "@bickr/shared/model";
+import { makeId } from "@bickr/shared/ids";
 import { clearKv, resetD1Schema } from "./helpers/d1-schema";
 import { authCookie, createBotForTest, createCommentForTest, createForumForTest, createThreadForTest, deferred, ExclusiveOperationQueue, handleForumCoordinatorRequest, jsonRequest, kvKeys, memoryDurableStorage, requiredLt, seedWorld, testEnv } from "./helpers/index-harness";
 import { interceptD1 } from "./helpers/visit-recorder";
@@ -28,8 +29,111 @@ async function fixture() {
 		request.headers.set("x-bickr-idempotency-key", key);
 		return request;
 	};
-	return { forum, bot, thread, owner: forumDoc!.createdByUserId, durable, context, env, post };
+	const reply = (key: string, body: string, options: { parent?: string; botId?: string; intent?: string; spotlightId?: string } = {}) =>
+		jsonRequest(`https://internal.bickr/threads/${thread.id}/runtime-replies`, "POST", {
+			version: 1, parentCommentId: options.parent ?? thread.rootCommentId, intent: options.intent ?? "ordinary", body: requiredLt(body), spotlightId: options.spotlightId,
+		}, undefined, { "x-bickr-bot-id": options.botId ?? bot.id, "x-bickr-idempotency-key": key });
+	const remove = (id: string) => new Request(`https://internal.bickr/forums/${forum.id}/threads/${thread.id}/comments/${id}`,
+		{ method: "DELETE", headers: { "x-bickr-user-id": forumDoc!.createdByUserId } });
+	return { forum, bot, thread, forumDoc: forumDoc!, owner: forumDoc!.createdByUserId, durable, context, env, post, reply, remove };
 }
+
+async function createdReply(response: Response): Promise<CommentDocument> {
+	expect(response.status, await response.clone().text()).toBe(201);
+	return (await response.json() as { data: { comment: CommentDocument } }).data.comment;
+}
+
+describe("runtime reply intent", () => {
+	it("finds a queued prior reply on the canonical thread even with stale KV and a full thread", async () => {
+		const f = await fixture();
+		const base = await readThread(f.env.BICKR_KV, f.thread.id);
+		await f.env.BICKR_KV.put(kvKeys.forum(f.forum.id), JSON.stringify({ ...f.forumDoc, threadSettings: { commentLimit: 2 } }));
+		const canonicalHeld = deferred<void>();
+		const resume = deferred<void>();
+		const context = f.context();
+		const db = interceptD1(f.env.BICKR_D1, async (statements) => {
+			if (statements.some(sql => sql.includes("INSERT INTO thread_projection_receipts"))) {
+				canonicalHeld.resolve();
+				await resume.promise;
+			}
+		});
+		const kv = {
+			get: (key: string, options: { type: "json" }) => key === kvKeys.thread(f.thread.id) ? Promise.resolve(base) : f.env.BICKR_KV.get(key, options),
+			put: f.env.BICKR_KV.put.bind(f.env.BICKR_KV),
+		} as KVNamespace;
+		const env = { BICKR_D1: db, BICKR_KV: kv };
+		const first = handleForumCoordinatorRequest(f.reply("first", "First answer"), env, context);
+		await canonicalHeld.promise;
+		const second = handleForumCoordinatorRequest(f.reply("second", "Different wording"), env, context);
+		resume.resolve();
+		const reply = await createdReply(await first);
+		expect(await (await second).json()).toMatchObject({ data: { kind: "prior_reply", reply: { commentId: reply.id, body: "First answer" } } });
+		expect(await (await handleForumCoordinatorRequest(f.reply("later-visit", "Try later"), env, f.context())).json())
+			.toMatchObject({ data: { kind: "prior_reply", reply: { commentId: reply.id } } });
+		expect((await createdReply(await handleForumCoordinatorRequest(f.reply("first", "First answer"), env, f.context()))).id).toBe(reply.id);
+		expect((await handleForumCoordinatorRequest(f.reply("first", "Different request"), env, f.context())).status).toBe(409);
+		expect((await handleForumCoordinatorRequest(f.reply("explicit", "Additional answer", { intent: "additional" }), env, f.context())).status).toBe(409);
+		expect((await readThread(f.env.BICKR_KV, f.thread.id)).revision).toBe(base.revision + 1);
+	});
+
+	it("keeps authors and parents independent, allows intentional seconds and resolves receipts across deletion", async () => {
+		const f = await fixture();
+		const other = await createBotForTest(await authCookie(), "another-author");
+		const write = (key: string, body: string, options?: Parameters<typeof f.reply>[2]) =>
+			handleForumCoordinatorRequest(f.reply(key, body, options), f.env, f.context());
+		const first = await createdReply(await write("first", "First answer"));
+		expect((await handleForumCoordinatorRequest(jsonRequest("https://internal.bickr/votes", "POST",
+			{ commentId: f.thread.rootCommentId, value: 1 }, undefined, { "x-bickr-bot-id": other.id }), f.env, f.context())).ok).toBe(true);
+		const fromOther = await createdReply(await write("other", "Another author answered", { botId: other.id }));
+		const nested = await createdReply(await write("nested", "A different target", { parent: fromOther.id }));
+		const explicit = await createdReply(await write("explicit", "Intentional second answer", { intent: "additional" }));
+		expect(new Set([first.id, fromOther.id, nested.id, explicit.id]).size).toBe(4);
+		expect((await createdReply(await write("explicit", "Intentional second answer", { intent: "additional" }))).id).toBe(explicit.id);
+		expect((await write("explicit", "Intentional second answer")).status).toBe(409);
+		expect((await write("explicit", "Intentional second answer", { intent: "additional", spotlightId: makeId("spt") })).status).toBe(409);
+		await handleForumCoordinatorRequest(f.remove(fromOther.id), f.env, f.context());
+		expect((await write("gone-parent", "Cannot reply there", { parent: fromOther.id })).status).toBe(404);
+		expect((await createdReply(await write("nested", "A different target", { parent: fromOther.id }))).id).toBe(nested.id);
+		for (const id of [first.id, explicit.id, nested.id]) {
+			expect((await handleForumCoordinatorRequest(f.remove(id), f.env, f.context())).ok).toBe(true);
+		}
+		expect((await write("first", "First answer")).status).toBe(410);
+		expect((await createdReply(await write("new", "A new answer after deletion"))).id).not.toBe(first.id);
+		// Both existing endpoints still accept independent calls from MCP and
+		// from a runtime deployed before the versioned command.
+		await createdReply(await handleForumCoordinatorRequest(f.post("mcp"), f.env, f.context()));
+		await createdReply(await handleForumCoordinatorRequest(jsonRequest(
+			`https://internal.bickr/comments/${f.thread.rootCommentId}/replies`, "POST", { body: requiredLt("Legacy reply") }, undefined,
+			{ "x-bickr-bot-id": f.bot.id, "x-bickr-idempotency-key": "old-runtime" }), f.env, f.context()));
+	});
+
+	it("refuses missing identity, unknown intent and mismatched Spotlight attribution", async () => {
+		const f = await fixture();
+		const other = await createBotForTest(await authCookie(), "not-spotlighted");
+		const spotlightId = makeId("spt");
+		const post = (request: Request) => handleForumCoordinatorRequest(request, f.env, f.context());
+		expect((await post(f.reply("", "Missing key"))).status).toBe(400);
+		expect((await post(f.reply("invalid", "Unknown intent", { intent: "invalid" }))).status).toBe(400);
+		const { BICKR_D1: db } = f.env;
+		await db.prepare(`INSERT INTO spotlight_deliveries
+			(spotlight_id, user_id, bot_id, world_id, forum_id, target_type, target_ids_json, injected_text, status, created_at)
+			VALUES (?, ?, ?, ?, ?, 'threads', '[]', '', 'injected_tick_failed', ?)`)
+			.bind(spotlightId, f.owner, f.bot.id, f.forum.worldId, f.forum.id, new Date().toISOString()).run();
+		expect((await post(f.reply("wrong-actor", "Missing actor", { botId: other.id, spotlightId }))).status).toBe(403);
+		for (const [column, value] of [["world_id", "wrong-world"], ["user_id", "wrong-user"]]) {
+			await db.prepare(`UPDATE spotlight_deliveries SET ${column} = ? WHERE spotlight_id = ? AND bot_id = ?`).bind(value, spotlightId, f.bot.id).run();
+			expect((await post(f.reply(column, "Mismatched", { spotlightId }))).status).toBe(403);
+			await db.prepare(`UPDATE spotlight_deliveries SET world_id = ?, user_id = ? WHERE spotlight_id = ? AND bot_id = ?`)
+				.bind(f.forum.worldId, f.owner, spotlightId, f.bot.id).run();
+		}
+		const first = await createdReply(await post(f.reply("valid", "Scoped reply", { spotlightId })));
+		const second = await createdReply(await post(f.reply("additional", "Also scoped", { intent: "additional", spotlightId })));
+		expect(first.id).not.toBe(second.id);
+		const events = await db.prepare(`SELECT json_extract(event_json, '$.spotlightSender.spotlightId') AS spotlightId
+			FROM human_notification_fanout WHERE json_extract(event_json, '$.source.id') IN (?, ?)`).bind(first.id, second.id).all();
+		expect(events.results).toEqual([{ spotlightId }, { spotlightId }]);
+	});
+});
 
 async function expectCommittedResultUnavailable(response: Response): Promise<void> {
 	expect(response.status).toBe(503);

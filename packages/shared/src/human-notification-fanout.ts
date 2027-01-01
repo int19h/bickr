@@ -1,5 +1,5 @@
 import { deterministicId } from "./ids";
-import { humanNotificationInsertRow, liveCommentSql, liveParticipantSql, liveThreadSql, type HumanNotificationInput, type HumanNotificationInsertRow } from "./human-notifications";
+import { humanNotificationInsertRow, insertOrAnnotateSpotlightHumanNotification, liveCommentSql, liveParticipantSql, liveThreadSql, type HumanNotificationInput, type HumanNotificationInsertRow } from "./human-notifications";
 import { maintenanceOffSql } from "./maintenance";
 import type { HumanSubscriptionScope } from "./model";
 import type { D1DatabaseLike } from "./storage";
@@ -8,7 +8,8 @@ export type HumanNotificationAudience =
 	| { kind: "subscriptions"; scopes: Array<{ scopeType: HumanSubscriptionScope; scopeId: string }> }
 	| { kind: "world_owners"; worldId: string; excludeUserId: string };
 type Source = { kind: "thread" | "comment" | "bot"; id: string } | { kind: "world"; id: string; revision: number };
-type Event = { audience: HumanNotificationAudience; source: Source; notification: HumanNotificationInsertRow; unifiedCursor?: string };
+export type SpotlightSenderObligation = { version: 1; userId: string; spotlightId: string };
+type Event = { audience: HumanNotificationAudience; source: Source; notification: HumanNotificationInsertRow; unifiedCursor?: string; spotlightSender?: SpotlightSenderObligation };
 type Job = { eventSequence: number; eventId: string; eventJson: string; scopeIndex: number; userCursor: string; updatedAt: string };
 type FanoutResult = { pages: number; recipients: number; pending: boolean };
 type WaitUntilContext = { waitUntil(promise: Promise<unknown>): void };
@@ -23,7 +24,7 @@ const retentionMs = 30 * 24 * 60 * 60 * 1_000;
 /** Enqueue only: thread coordinators stage this write before the content commit. */
 export async function enqueueHumanNotificationFanout(
 	db: D1DatabaseLike,
-	input: { audience: HumanNotificationAudience; source: Source; notification: Omit<HumanNotificationInput, "userId"> },
+	input: { audience: HumanNotificationAudience; source: Source; notification: Omit<HumanNotificationInput, "userId">; spotlightSender?: SpotlightSenderObligation },
 ): Promise<string> {
 	const createdAt = input.notification.now;
 	const eventId = await deterministicId("hnt", JSON.stringify([input.notification.eventKey, input.source.kind === "world" ? input.source.revision : createdAt]));
@@ -34,6 +35,7 @@ export async function enqueueHumanNotificationFanout(
 		audience,
 		source: input.source,
 		notification: humanNotificationInsertRow({ ...input.notification, userId: "" }),
+		...(input.spotlightSender ? { spotlightSender: input.spotlightSender } : {}),
 	};
 	await db.prepare(`INSERT OR IGNORE INTO human_notification_fanout
 		(event_id, event_json, scope_index, created_at, updated_at, expires_at) VALUES (?, ?, ?, ?, ?, ?)`)
@@ -87,7 +89,12 @@ export async function runHumanNotificationFanout(
 	if (!Number.isInteger(maxPages) || maxPages < 1 || maxPages > 100) throw new RangeError("maxPages must be between 1 and 100.");
 	const expired = await db.prepare(`DELETE FROM human_notification_fanout WHERE event_id IN (
 		SELECT event_id FROM human_notification_fanout WHERE expires_at <= ? ORDER BY expires_at, event_id LIMIT 500
-	)`).bind(now).run();
+	) RETURNING CASE WHEN phase = 'pending' AND scope_index = 0 AND user_cursor = ''
+		AND json_extract(event_json, '$.spotlightSender.version') = 1
+		THEN 1 ELSE 0 END AS pendingSpotlight`).bind(now).all<{ pendingSpotlight: number }>();
+	const expiredJobs = expired.results?.length ?? 0;
+	const expiredSpotlightJobs = expired.results?.filter(row => row.pendingSpotlight === 1).length ?? 0;
+	if (expiredSpotlightJobs) console.warn(JSON.stringify({ event: "spotlight_sender_fanout_expired", count: expiredSpotlightJobs }));
 	let pages = 0;
 	let recipients = 0;
 	const firstJobs = await db.prepare(`SELECT sequence AS eventSequence, event_id AS eventId, event_json AS eventJson,
@@ -115,7 +122,7 @@ export async function runHumanNotificationFanout(
 	for (const job of queue.slice(0, preferred)) await attempt(job);
 	if (pages < maxPages) {
 		const waiting = await db.prepare("SELECT event_id FROM human_notification_fanout WHERE phase = 'pending' AND expires_at > ? LIMIT 1").bind(now).first();
-		if (!waiting) return { pages, recipients, expiredJobs: expired.meta?.changes ?? 0, pending: false };
+		if (!waiting) return { pages, recipients, expiredJobs, pending: false };
 		const continuations = await db.prepare(`SELECT sequence AS eventSequence, event_id AS eventId, event_json AS eventJson,
 			scope_index AS scopeIndex, user_cursor AS userCursor, updated_at AS updatedAt FROM human_notification_fanout
 			WHERE phase = 'pending' AND expires_at > ? AND updated_at != created_at
@@ -134,7 +141,7 @@ export async function runHumanNotificationFanout(
 		await attempt(job);
 	}
 	const pending = await db.prepare("SELECT event_id FROM human_notification_fanout WHERE phase = 'pending' AND expires_at > ? LIMIT 1").bind(now).first();
-	return { pages, recipients, expiredJobs: expired.meta?.changes ?? 0, pending: Boolean(pending) };
+	return { pages, recipients, expiredJobs, pending: Boolean(pending) };
 }
 
 async function deliverPage(db: D1DatabaseLike, job: Job, now: string, direct: boolean): Promise<{ recipients: number; advanced: boolean; nextJob: Job | null }> {
@@ -152,14 +159,25 @@ async function deliverPage(db: D1DatabaseLike, job: Job, now: string, direct: bo
 	const nextCursor = scopeDone ? "" : users[users.length - 1]!;
 	const complete = unified ? scopeDone : nextScope >= scopeCount;
 	const deliveries = await Promise.all(users.map(async userId => ({ userId, notificationId: await deterministicId("hnt", JSON.stringify(["fanout", job.eventId, userId])) })));
-	const statements = users.length ? [notificationPageStatement(db, event, job, deliveries, now, unified, direct)] : [];
-	// The scheduled recovery caller already checks the maintenance freeze. Direct
-	// delivery needs its own SQL fence. Only thread/comment sources can be staged.
+	const sender = event.spotlightSender;
+	const fenced = direct || sender?.version === 1;
+	const notification = event.notification;
+	// On page one the sender goes first, even with no subscribers. The ordinary
+	// insert skips the existing sender row if that user is also in the audience.
+	const statements = sender?.version === 1 && job.scopeIndex === 0 && job.userCursor === ""
+		&& event.source.kind === "comment" && notification.actorBotId
+		? insertOrAnnotateSpotlightHumanNotification(db, {
+			...notification, userId: sender.userId, spotlightId: sender.spotlightId, spotlightLabel: "spotlight",
+		}, [{ kind: "participant", id: notification.actorBotId }, { kind: "comment", id: event.source.id }], { eventId: job.eventId, now })
+		: [];
+	const audienceStatementIndex = statements.length;
+	if (users.length) statements.push(notificationPageStatement(db, event, job, deliveries, now, unified, fenced));
+	// Only thread/comment sources can be staged.
 	const sourceGuard = event.source.kind === "thread" || event.source.kind === "comment" ? `AND ${sourcePresentSql(event.source)}` : "";
 	statements.push(db.prepare(`UPDATE human_notification_fanout SET scope_index = ?, user_cursor = ?,
 		phase = ?, event_json = CASE WHEN ? THEN NULL WHEN ? THEN json_set(event_json, '$.unifiedCursor', ?) ELSE event_json END, updated_at = ?
 		WHERE event_id = ? AND phase = 'pending' AND scope_index = ? AND user_cursor = ?
-		${sourceGuard} ${direct ? `AND ${maintenanceOffSql}` : ""}`)
+		${sourceGuard} ${fenced ? `AND ${maintenanceOffSql}` : ""}`)
 		.bind(nextScope, nextCursor, complete ? "complete" : "pending", complete ? 1 : 0, unified ? 1 : 0, unified ? nextCursor : null, now,
 			job.eventId, job.scopeIndex, job.userCursor, ...(sourceGuard ? [event.source.id] : [])));
 	const results = await db.batch(statements);
@@ -168,11 +186,12 @@ async function deliverPage(db: D1DatabaseLike, job: Job, now: string, direct: bo
 		// Move a stalled job behind its peers without changing its delivery cursor.
 		// A competing winner has already changed updated_at and wins this check too.
 		await db.prepare(`UPDATE human_notification_fanout SET updated_at = ?
-			WHERE event_id = ? AND phase = 'pending' AND updated_at = ? ${direct ? `AND ${maintenanceOffSql}` : ""}`)
+			WHERE event_id = ? AND phase = 'pending' AND updated_at = ? ${fenced ? `AND ${maintenanceOffSql}` : ""}`)
 			.bind(now, job.eventId, job.updatedAt).run();
 	}
 	return {
-		recipients: users.length ? results[0]?.meta?.changes ?? 0 : 0,
+		recipients: (users.length ? results[audienceStatementIndex]?.meta?.changes ?? 0 : 0)
+			+ (audienceStatementIndex ? results[0]?.meta?.changes ?? 0 : 0),
 		advanced,
 		nextJob: advanced && !complete ? { ...job, eventJson: unified ? JSON.stringify({ ...event, unifiedCursor: nextCursor }) : job.eventJson,
 			scopeIndex: nextScope, userCursor: nextCursor, updatedAt: now } : null,

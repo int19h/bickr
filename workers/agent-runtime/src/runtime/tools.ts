@@ -13,6 +13,7 @@ import { isAbortError } from '../provider/sse';
 import { TickStoppedError } from '../errors';
 import { botServiceIssue } from '@bickr/shared/bot-service-issues';
 import { AgentRepositoryError } from '../errors';
+import { liveReplyParent, type RuntimeReplyCommand, type RuntimeReplyResult } from '@bickr/shared/runtime-reply';
 import { agentIssue } from '../localization/issues';
 import type { BotText } from '../localization';
 import { boundedCleanup } from './run-liveness';
@@ -168,6 +169,7 @@ export class RuntimeTools {
 		const spotlightScope = runContext.spotlightId ? runContext.spotlightActionScope : undefined;
 		let spotlightMutation = false;
 		let spotlightTickTerminator = false;
+		let postHocSpotlightReply = false;
 		this.runtime.recordMutationIdentity(mutationIdentity(canonicalName, normalizedArgs));
 		const toolCallEvent = this.runtime.appendEvent(runId, 'tool_call', {
 			name: canonicalName,
@@ -290,22 +292,18 @@ export class RuntimeTools {
 				spotlightMutation = mutation.related;
 				spotlightTickTerminator = mutation.unrelated;
 				const threadId = await this.threadIdForComment(parentCommentId);
-				if (canonicalName === 'reply_to_comment') {
-					await this.assertNoPriorReplyToTarget(bot.id, threadId, parentCommentId);
-				}
 				this.assertNoRecentDuplicateReply(bot.id, body.text);
 				await this.reconcileUnknownReply(bot.text, bot.id, threadId, parentCommentId, body.text);
-				const serviceResult = await this.runtime.forumService<{ thread: ThreadDocument; comment?: CommentDocument }>(
-					`/comments/${encodeURIComponent(parentCommentId)}/replies`,
-					bot.id,
-					{
-						body,
-					},
-					runContext.signal,
-				);
+				const command = {
+					version: 1, parentCommentId, body,
+					intent: canonicalName === 'reply_to_comment' ? 'ordinary' : 'additional',
+					...(mutation.related && runContext.spotlightId ? { spotlightId: runContext.spotlightId } : {}),
+				} satisfies RuntimeReplyCommand;
+				const serviceResult = await this.postRuntimeReply(bot.id, threadId, command, runContext.signal);
+				postHocSpotlightReply = serviceResult.kind === 'legacy_comment_created';
 				const createdComment = createdReplyComment(serviceResult?.comment, parentCommentId, threadId);
 				result = {
-					...serviceResult,
+					thread: serviceResult.thread,
 					comment: createdComment,
 				};
 				envelope = { kind: 'comment_created', thread: serviceResult.thread, comment: createdComment };
@@ -634,7 +632,7 @@ export class RuntimeTools {
 			this.runtime.setLastSuccessfulLogOffSeq(toolResultEvent.seq, 'tool_result');
 		}
 		const seenItems = [...extraSeenItems, ...seenItemsFromToolResultEnvelope(envelope)];
-		const spotlightId = runContext.spotlightId && spotlightMutation && needsPostHocSpotlightHumanNotification(canonicalName) ? runContext.spotlightId : undefined;
+		const spotlightId = spotlightMutation && (canonicalName === 'create_thread' || postHocSpotlightReply) ? runContext.spotlightId : undefined;
 		const completed: ToolResult = {
 			name: canonicalName,
 			result,
@@ -785,6 +783,27 @@ export class RuntimeTools {
 		};
 	}
 
+	private async postRuntimeReply(botId: string, threadId: string, command: RuntimeReplyCommand, signal: AbortSignal) {
+		const parent = command.parentCommentId;
+		let reply: RuntimeReplyResult;
+		try {
+			reply = await this.runtime.forumService<RuntimeReplyResult>(`/threads/${encodeURIComponent(threadId)}/runtime-replies`, botId, command, signal);
+		} catch (error) {
+			// The older Worker explicitly refused the route before dispatching
+			// a write. Ambiguous failures never fall back to a different key.
+			if (!(error instanceof RepositoryError && error.status === 404 && error.details?.botIssue?.key === 'issue.service.routeMissing')) throw error;
+			if (command.intent === 'ordinary') await this.assertNoPriorReplyToTarget(botId, threadId, parent);
+			const legacy = await this.runtime.forumService<{ thread: ThreadDocument; comment?: CommentDocument }>(
+				`/comments/${encodeURIComponent(parent)}/replies`, botId, { body: command.body }, signal);
+			return { kind: 'legacy_comment_created' as const, thread: legacy.thread, comment: legacy.comment };
+		}
+		if (reply?.kind === 'prior_reply') {
+			throw new PriorTargetReplyError({ threadId, targetCommentId: parent, targetDescription: `comment ${parent}`, replies: [reply.reply] });
+		}
+		if (reply?.kind !== 'comment_created') throw new ToolOutcomeUnknownError(new Error('Invalid runtime reply result.'));
+		return reply;
+	}
+
 	private async assertNoPriorReplyToTarget(botId: string, threadId: string, parentCommentId: string | undefined): Promise<void> {
 		const thread = await readThread(this.runtime.env.BICKR_KV, threadId);
 		const replies = thread.comments
@@ -811,14 +830,7 @@ export class RuntimeTools {
 	}
 
 	private async threadIdForComment(commentId: string): Promise<string> {
-		const row = await this.runtime.env.BICKR_D1.prepare(
-			`SELECT thread_id AS threadId
-			 FROM comments_index
-			 WHERE comment_id = ? AND deleted_at IS NULL
-			 LIMIT 1`,
-		)
-			.bind(commentId)
-			.first<{ threadId: string }>();
+		const row = await liveReplyParent(this.runtime.env.BICKR_D1, commentId);
 		if (!row) {
 			throw new AgentRepositoryError('not_found', agentIssue('issue.tool.commentNotFound', {}), 404);
 		}
@@ -1345,10 +1357,6 @@ export function planFollowToolTargets(
 		validProfiles.push(profile);
 	}
 	return { validProfiles, skipped };
-}
-
-function needsPostHocSpotlightHumanNotification(toolName: string): boolean {
-	return toolName === 'create_thread' || toolName === 'reply_to_comment' || toolName === 'make_additional_reply_to_the_same_comment';
 }
 
 function skippedUsernames(skipped: readonly FollowToolTargetSkip[], reason: FollowToolSkipReason): string[] {

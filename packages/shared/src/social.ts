@@ -47,8 +47,9 @@ import {
 } from "./indexed-substring-search";
 import type { ActivityRequest } from "./activity-kinds";
 import { enqueueBotNotificationFanout, type BotNotificationTemplate } from "./bot-notification-fanout";
-import { enqueueHumanNotificationFanout, type HumanNotificationAudience } from "./human-notification-fanout";
-import { annotateSpotlightHumanNotificationWhileLive, insertHumanNotificationWhileLive, writeOwnerNotice, type HumanNotificationInput, type HumanNotificationSource, type OwnerNoticeWrite } from "./human-notifications";
+import { enqueueHumanNotificationFanout, type HumanNotificationAudience, type SpotlightSenderObligation } from "./human-notification-fanout";
+import { humanNotificationInsertRow, insertOrAnnotateSpotlightHumanNotification, insertHumanNotificationWhileLive, writeOwnerNotice, type HumanNotificationInput, type HumanNotificationSource, type OwnerNoticeWrite } from "./human-notifications";
+import { liveReplyParent, type PriorRuntimeReply, type RuntimeReplyCommand } from "./runtime-reply";
 import { storedPublicInferenceAttribution, tryProjectPublicInferenceAttribution } from "./inference-attribution";
 import { humanNotificationUnreadStop, type InferenceAttribution } from "./model";
 import { isD1KnownNonCommitError, isD1UniqueConstraintError } from "./d1-errors";
@@ -2781,7 +2782,7 @@ async function notifyHumanCommentCreated(
 	comment: CommentDocument,
 	actor: BotDocument,
 	now: string,
-	options: HumanNotificationEventOptions = {},
+	options: HumanNotificationEventOptions & { spotlightSender?: SpotlightSenderObligation } = {},
 ): Promise<void> {
 	const ancestorIds = commentAncestorIds(thread, comment);
 	const audience: HumanNotificationAudience = { kind: "subscriptions", scopes: [
@@ -2804,7 +2805,7 @@ async function notifyHumanCommentCreated(
 		urlPath: commentUrlPath(thread, comment.id),
 		now,
 	} satisfies Omit<HumanNotificationInput, "userId">;
-	const eventId = await enqueueHumanNotificationFanout(db, { audience, notification, source: { kind: "comment", id: comment.id } });
+	const eventId = await enqueueHumanNotificationFanout(db, { audience, notification, source: { kind: "comment", id: comment.id }, spotlightSender: options.spotlightSender });
 	options.onHumanNotificationEvent?.(eventId);
 }
 
@@ -2931,7 +2932,9 @@ export async function recordSpotlightToolHumanNotification(
 		now,
 	});
 	if (notifications.length === 0) return "settled";
-	return writeOwnerNotice(db, notifications.flatMap((notification) => insertOrAnnotateSpotlightHumanNotification(db, notification)));
+	return writeOwnerNotice(db, notifications.flatMap(({ sources, ...notification }) =>
+		insertOrAnnotateSpotlightHumanNotification(db, { ...humanNotificationInsertRow(notification),
+			spotlightId: notification.spotlightId, spotlightLabel: notification.spotlightLabel }, sources)));
 }
 
 export type { OwnerNoticeWrite } from "./human-notifications";
@@ -3251,22 +3254,6 @@ async function insertBotActivityEvent(
 	return activityId;
 }
 
-/**
- * Insert a spotlight notice, or label the notice that already has its event
- * key. Both writes require the notice's sources to be live, so neither can
- * restore or relabel a notice whose content was deleted.
- */
-function insertOrAnnotateSpotlightHumanNotification(
-	db: D1DatabaseLike,
-	input: SpotlightHumanNotification,
-): D1PreparedStatementLike[] {
-	const { sources, ...notification } = input;
-	return [
-		insertHumanNotificationWhileLive(db, notification, sources),
-		annotateSpotlightHumanNotificationWhileLive(db, notification, sources),
-	];
-}
-
 export async function createThread(
 	kv: KVNamespaceLike,
 	db: D1DatabaseLike,
@@ -3431,18 +3418,30 @@ async function existingActiveThreadWithTitle(
 }
 
 export type CreateCommentResult = {
+	readonly kind: "comment_created";
 	readonly thread: ThreadDocument;
 	/** The comment this call created, named rather than searched for. */
 	readonly comment: CommentDocument;
 };
 
+type CreateCommentOptions = { thread?: ThreadDocument; inferenceAttribution?: InferenceAttribution; contentIdDb?: D1DatabaseLike } & HumanNotificationEventOptions;
+type RuntimeReplyOptions = Pick<RuntimeReplyCommand, "intent" | "spotlightId">;
+
+export async function assertRuntimeReplyVisibility(kv: KVNamespaceLike, db: D1DatabaseLike, thread: ThreadDocument, botId: string): Promise<void> {
+	await assertThreadForumIsLive(kv, db, thread);
+	assertBotInWorld(await botById(kv, db, botId), thread.worldId);
+}
+
+export function createComment(kv: KVNamespaceLike, db: D1DatabaseLike, input: CreateCommentInput, now?: string, options?: CreateCommentOptions & { runtimeReply?: never }): Promise<CreateCommentResult>;
+export function createComment(kv: KVNamespaceLike, db: D1DatabaseLike, input: CreateCommentInput & { parentCommentId: string }, now: string | undefined,
+	options: CreateCommentOptions & { runtimeReply: RuntimeReplyOptions }): Promise<CreateCommentResult | PriorRuntimeReply>;
 export async function createComment(
 	kv: KVNamespaceLike,
 	db: D1DatabaseLike,
 	input: CreateCommentInput,
 	now = new Date().toISOString(),
-	options: { thread?: ThreadDocument; inferenceAttribution?: InferenceAttribution; contentIdDb?: D1DatabaseLike } & HumanNotificationEventOptions = {},
-): Promise<CreateCommentResult> {
+	options: CreateCommentOptions & { runtimeReply?: RuntimeReplyOptions } = {},
+): Promise<CreateCommentResult | PriorRuntimeReply> {
 	const thread = normalizeThreadDefaults(options.thread ?? await readThread(kv, input.threadId));
 	if (thread.id !== input.threadId) {
 		throw repositoryError("not_found", "Thread not found.", 404, { botIssue: botServiceIssue("issue.service.threadMissing", {}) });
@@ -3451,6 +3450,20 @@ export async function createComment(
 	await assertForumAcceptsNewContent(db, forum.id);
 	const effectiveSettings = await effectiveThreadSettingsForForum(kv, forum);
 	const lock = threadLock(thread.comments.length, effectiveSettings);
+	const bot = await botById(kv, db, input.authorBotId);
+	assertBotInWorld(bot, thread.worldId);
+	const parentCommentId = input.parentCommentId ?? thread.rootCommentId;
+	if (!thread.comments.some((comment) => comment.id === parentCommentId) ||
+		(options.runtimeReply && (await liveReplyParent(db, parentCommentId))?.threadId !== thread.id)) {
+		throw repositoryError("not_found", "Parent comment not found.", 404, { botIssue: botServiceIssue("issue.service.parentCommentMissing", {}) });
+	}
+	if (options.runtimeReply?.intent === "ordinary") {
+		// The thread writer holds the queue turn and has recovered the
+		// previous plan. The first live direct child wins even at capacity.
+		const prior = thread.comments.find(comment => comment.authorBotId === bot.id && comment.parentCommentId === parentCommentId);
+		if (prior) return { kind: "prior_reply", reply: { commentId: prior.id, body: localizedTextString(prior.body),
+			urlPath: commentUrlPath(thread, prior.id), createdAt: prior.createdAt } };
+	}
 	if (lock) {
 		throw repositoryError(
 			"conflict",
@@ -3459,19 +3472,23 @@ export async function createComment(
 			{ botIssue: botServiceIssue("issue.service.threadLocked", { count: lock.limit }) },
 		);
 	}
-	const bot = await botById(kv, db, input.authorBotId);
-	assertBotInWorld(bot, thread.worldId);
 	const postingSettings = await effectivePostingSettingsForAuthor(kv, thread.worldId, bot);
-	const parentCommentId = input.parentCommentId ?? thread.rootCommentId;
-	if (!thread.comments.some((comment) => comment.id === parentCommentId)) {
-		throw repositoryError("not_found", "Parent comment not found.", 404, { botIssue: botServiceIssue("issue.service.parentCommentMissing", {}) });
-	}
 	// Canonicalize before the limit check: the stored body is what the limit,
 	// the indexes, and the mention notifications all have to agree on.
 	const { texts, mentioned } = await canonicalizeMentions(db, thread.worldId, { body: input.body });
 	const { body } = texts;
 	requiredPostingBody(body.text, "Comment body", postingHardLimit(postingSettings.commentBodyCharacters), "body.text");
 
+	const spotlightId = options.runtimeReply?.spotlightId;
+	let spotlightSender: SpotlightSenderObligation | undefined;
+	if (spotlightId) {
+		const delivery = await spotlightDelivery(db, spotlightId, bot.id);
+		if (!delivery || delivery.worldId !== thread.worldId || delivery.userId !== bot.ownerUserId) {
+			throw repositoryError("forbidden", "Bickr cannot load the data for this request.", 403,
+				{ botIssue: botServiceIssue("issue.service.requestDataUnavailable", {}) });
+		}
+		spotlightSender = { version: 1, userId: delivery.userId, spotlightId };
+	}
 	const comment: CommentDocument = {
 		id: await reserveContentId(options.contentIdDb ?? db, "comment", now),
 		threadId: thread.id,
@@ -3565,9 +3582,9 @@ export async function createComment(
 		},
 	});
 	await createMergedNotifications(kv, db, updated.worldId, notificationRecipients, now, bot.id);
-	await notifyHumanCommentCreated(db, updated, comment, bot, now, options);
+	await notifyHumanCommentCreated(db, updated, comment, bot, now, { ...options, spotlightSender });
 
-	return { thread: updated, comment };
+	return { kind: "comment_created", thread: updated, comment };
 }
 
 export async function setVote(
