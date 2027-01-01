@@ -2014,7 +2014,7 @@ export function memoryExistingLoopMessageSchemaSql() {
 export function testRuntimeForToolExecution(): BotRuntime {
 	let seq = 0;
 	const events: BotRuntimeEvent[] = [];
-	return Object.assign(Object.create(BotRuntime.prototype), {
+	const runtime = Object.assign(Object.create(BotRuntime.prototype), {
 		notes: { idsForEntity: () => ({ ids: [], total: 0 }) },
 		env: {
 			BICKR_D1: testEnv.BICKR_D1,
@@ -2053,6 +2053,8 @@ export function testRuntimeForToolExecution(): BotRuntime {
 			}
 		},
 	}) as BotRuntime;
+	attachTestRunLiveness(runtime);
+	return runtime;
 }
 
 /** A storage-free message writer for loop orchestration tests. Transaction tests

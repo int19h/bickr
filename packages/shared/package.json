@@ -68,6 +68,7 @@
 		"./repository": "./src/repository.ts",
 		"./runtime-diagnostics": "./src/runtime-diagnostics.ts",
 		"./runtime-errors": "./src/runtime-errors.ts",
+		"./runtime-reply": "./src/runtime-reply.ts",
 		"./search": "./src/search.ts",
 		"./service-route-policy": "./src/service-route-policy.ts",
 		"./social": "./src/social.ts",

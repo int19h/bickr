@@ -6,9 +6,11 @@ import { runHumanNotificationFanout, scheduleHumanNotificationFanout } from "@bi
 import { finishForumCreation, readForumCreationIntent } from "@bickr/shared/forum-creation";
 import { maintainSearchFtsIndexes } from "@bickr/shared/fts-maintenance";
 import { runBotNotificationFanout } from "@bickr/shared/bot-notification-fanout";
-import { commitThreadMutation, nextThreadMutationAlarm, pruneThreadMutationReceipts, readCanonicalThread, replayThreadMutation, replayThreadMutationReceipt, restoreResponse, saveResponse, stageThreadMutation, threadMutationIdentity, type ThreadMutationPlan, type CompactThreadMutationReply, type ThreadMutationReply } from "./thread-mutations";
+import { commitThreadMutation, nextThreadMutationAlarm, pruneThreadMutationReceipts, readCanonicalThread, replayThreadMutation, replayThreadMutationReceipt, restoreResponse, saveResponse, stageThreadMutation, ThreadKvWriter, threadMutationIdentity, type ThreadMutationPlan, type CompactThreadMutationReply, type ThreadMutationReply } from "./thread-mutations";
 import { projectGovernanceDeletionIntent, readGovernanceDeletionIntent, type GovernanceDeletionIntent } from "@bickr/shared/governance-deletion-intents";
 import { parseInferenceAttribution } from "@bickr/shared/inference-attribution";
+import { isMadeId } from "@bickr/shared/ids";
+import { legacyReplyRoute, liveReplyParent, runtimeReplyRoute, type RuntimeReplyCommand } from "@bickr/shared/runtime-reply";
 import { fail, ok, readJsonBody } from "@bickr/shared/api";
 import { withD1OverloadBoundary } from "@bickr/shared/d1-boundary";
 import {
@@ -41,6 +43,7 @@ import type { WorldLifecycleMutationResult } from "@bickr/shared/world-lifecycle
 import { deleteSearchVector, upsertForumSearchVector, upsertWorldSearchVector } from "@bickr/shared/search";
 import { isForumCoordinatorPureReadRoute } from "@bickr/shared/service-route-policy";
 import {
+	assertRuntimeReplyVisibility,
 	commentAvatarOverlay,
 	commentWithCurrentAvatar,
 	createComment,
@@ -165,6 +168,7 @@ type ForumCoordinatorEnv = Pick<Env, "AI" | "BICKR_D1" | "BICKR_KV" | "BICKR_SEA
 	Partial<Pick<Env, "FORUM_COORDINATOR" | "WORLD_COORDINATOR" | "AGENT_RUNTIME_SERVICE" | "INTERNAL_SERVICE_SECRET">> & { contentIdDb?: Env["BICKR_D1"] };
 
 type CoordinatorContext = {
+	threadKvWriter?: ThreadKvWriter;
 	receiptReply?: CompactThreadMutationReply;
 	stagingMutation?: boolean;
 	cache?: ThreadFreshCacheRef;
@@ -238,6 +242,7 @@ export class ForumCoordinator {
 	private readonly state: DurableObjectState;
 	private readonly env: Env;
 	private readonly queue = new ExclusiveOperationQueue();
+	private readonly threadKvWriter = new ThreadKvWriter();
 	private readonly threadFreshCache: ThreadFreshCacheRef = { entry: null };
 
 	constructor(state: DurableObjectState, env: Env) {
@@ -251,6 +256,7 @@ export class ForumCoordinator {
 		}
 		return handleForumCoordinatorRequest(request, this.env, {
 			cache: this.threadFreshCache,
+			threadKvWriter: this.threadKvWriter,
 			objectId: this.state.id.toString(),
 			queue: this.queue,
 			storage: this.state.storage,
@@ -261,6 +267,7 @@ export class ForumCoordinator {
 	async alarm(alarmInfo?: AlarmInvocationInfo): Promise<void> {
 		await runCoordinatorAlarm(this.env, {
 			cache: this.threadFreshCache,
+			threadKvWriter: this.threadKvWriter,
 			objectId: this.state.id.toString(),
 			queue: this.queue,
 			storage: this.state.storage,
@@ -836,28 +843,33 @@ async function handleCommentCoordinatorMutation(
 	coordinator: CoordinatorContext,
 	url: URL,
 ): Promise<Response | null> {
-	const commentCreateMatch = /^\/threads\/([^/]+)\/comments$/.exec(url.pathname);
+	const runtimeReplyMatch = runtimeReplyRoute.exec(url.pathname);
+	const commentCreateMatch = runtimeReplyMatch ?? /^\/threads\/([^/]+)\/comments$/.exec(url.pathname);
 	if (request.method === "POST" && commentCreateMatch) {
 		const actor = requireBotActor(request);
 		const threadId = decodeURIComponent(commentCreateMatch[1] ?? "");
-		const input = parseCreateCommentInput(await readJsonBody(request));
+		const body = await readJsonBody(request);
+		const input = parseCreateCommentInput(body);
 		const latestThread = await threadBeforeMutation(env, coordinator, threadId);
-		const overlay = await mutationAvatarOverlay(env, latestThread, actor.botId);
-		const { thread, comment } = await createComment(env.BICKR_KV, env.BICKR_D1, {
-			...input,
-			threadId,
-			authorBotId: actor.botId,
-		}, undefined, {
+		const options = {
 			...(latestThread ? { thread: latestThread } : {}),
 			inferenceAttribution: attributionFromRequest(request, actor.botId),
 			contentIdDb: env.contentIdDb,
 			...humanNotificationEventOptions(env, coordinator),
-		});
+		};
+		const commentInput = { ...input, threadId, authorBotId: actor.botId };
+		const overlay = await mutationAvatarOverlay(env, latestThread, actor.botId);
+		const created = runtimeReplyMatch
+			? await createComment(env.BICKR_KV, env.BICKR_D1, { ...commentInput, parentCommentId: requiredReplyParent(input.parentCommentId) },
+				undefined, { ...options, runtimeReply: parseRuntimeReplyOptions(body) })
+			: await createComment(env.BICKR_KV, env.BICKR_D1, commentInput, undefined, options);
+		if (created.kind === "prior_reply") return ok(created);
+		const { thread, comment } = created;
 		await writeFreshThread(coordinator, thread);
-		return okThread(coordinator, overlay, { thread, comment }, { status: 201 });
+		return okThread(coordinator, overlay, { thread, comment, ...(runtimeReplyMatch ? { kind: created.kind } : {}) }, { status: 201 });
 	}
 
-	const commentReplyMatch = /^\/comments\/([^/]+)\/replies$/.exec(url.pathname);
+	const commentReplyMatch = legacyReplyRoute.exec(url.pathname);
 	if (request.method === "POST" && commentReplyMatch) {
 		return createCommentReply(request, env, coordinator, decodeURIComponent(commentReplyMatch[1] ?? ""));
 	}
@@ -889,6 +901,21 @@ async function handleCommentCoordinatorMutation(
 	return okThread(coordinator, overlay, { thread });
 }
 
+function requiredReplyParent(parentCommentId: string | undefined): string {
+	if (!parentCommentId) throw new InputError("A runtime reply requires a parent comment.", botServiceIssue("issue.service.parentCommentMissing", {}));
+	return parentCommentId;
+}
+
+function parseRuntimeReplyOptions(body: unknown): Pick<RuntimeReplyCommand, "intent" | "spotlightId"> {
+	// The standard comment parser has already validated the object and body.
+	const { version, intent, spotlightId } = body as Record<string, unknown>;
+	if (version !== 1 || (intent !== "ordinary" && intent !== "additional") ||
+		(spotlightId !== undefined && (typeof spotlightId !== "string" || !isMadeId("spt", spotlightId)))) {
+		throw new InputError("Invalid runtime reply command.", botServiceIssue("issue.service.requestObject", {}));
+	}
+	return { intent, ...(typeof spotlightId === "string" ? { spotlightId } : {}) };
+}
+
 async function createCommentReply(
 	request: Request,
 	env: ForumCoordinatorEnv,
@@ -897,14 +924,7 @@ async function createCommentReply(
 ): Promise<Response> {
 	const actor = requireBotActor(request);
 	const input = parseCreateCommentInput(await readJsonBody(request));
-	const row = await env.BICKR_D1.prepare(
-		`SELECT thread_id AS threadId
-		 FROM comments_index
-		 WHERE comment_id = ? AND deleted_at IS NULL
-		 LIMIT 1`,
-	)
-		.bind(parentCommentId)
-		.first<{ threadId: string }>();
+	const row = await liveReplyParent(env.BICKR_D1, parentCommentId);
 	if (!row) {
 		throw new RepositoryError("not_found", "Parent comment not found.", 404, { botIssue: botServiceIssue("issue.service.parentCommentMissing", {}) });
 	}
@@ -959,7 +979,7 @@ async function handleThreadCoordinatorRead(
 function okThread(
 	coordinator: CoordinatorContext,
 	overlay: CommentAvatarOverlay,
-	payload: { thread: ThreadDocument; comment?: CommentDocument },
+	payload: { thread: ThreadDocument; comment?: CommentDocument; kind?: "comment_created" },
 	init?: ResponseInit,
 ): Response {
 	coordinator.receiptReply = { kind: "thread", threadId: payload.thread.id,
@@ -974,6 +994,7 @@ function okThread(
 	const comment = named === undefined ? undefined
 		: thread.comments.find((item) => item.id === named.id) ?? commentWithCurrentAvatar(named, overlay);
 	return ok({
+		...(payload.kind ? { kind: payload.kind } : {}),
 		thread,
 		...(comment === undefined ? {} : { comment }),
 		coordinator: coordinator.objectId,
@@ -2338,15 +2359,26 @@ function isThreadMutationRequest(request: Request, url: URL): boolean {
 	if (request.method === "PATCH") return /^\/forums\/[^/]+\/threads\/[^/]+\/comments\/[^/]+$/.test(url.pathname);
 	if (!["POST", "DELETE"].includes(request.method)) return false;
 	return url.pathname === "/votes" || /^\/threads\/[^/]+\/(comments|normalize|soft-delete)$/.test(url.pathname)
-		|| /^\/comments\/[^/]+\/replies$/.test(url.pathname)
+		|| (request.method === "POST" && runtimeReplyRoute.test(url.pathname))
+		|| legacyReplyRoute.test(url.pathname)
 		|| /^\/forums\/[^/]+\/threads(?:\/[^/]+(?:\/comments\/[^/]+)?)?$/.test(url.pathname)
 		|| /^\/maintenance\/indexes\/thread\/[^/]+$/.test(url.pathname);
 }
 
 async function executeDurableThreadMutation(request: Request, env: ForumCoordinatorEnv, coordinator: CoordinatorContext): Promise<Response> {
 	const storage = coordinator.storage!;
+	const runtimeReply = runtimeReplyRoute.test(new URL(request.url).pathname);
+	if (runtimeReply && !request.headers.get("x-bickr-idempotency-key")?.trim()) {
+		throw new InputError("A runtime reply requires a mutation key.", botServiceIssue("issue.service.requestObject", {}));
+	}
 	const identity = await threadMutationIdentity(request);
 	const receipt = await replayThreadMutationReceipt(storage, identity);
+	if (receipt && runtimeReply) {
+		const thread = await readCanonicalThread(storage);
+		if (!thread) throw new RepositoryError("server_error", "The mutation committed, but its result is unavailable.", 503,
+			{ botIssue: botServiceIssue("issue.service.mutationReceiptUnavailable", {}) });
+		await assertRuntimeReplyVisibility(env.BICKR_KV, env.BICKR_D1, thread, requireBotActor(request).botId);
+	}
 	try {
 		await replayCoordinatorThreadMutation(env, coordinator);
 	} catch (error) {
@@ -2355,7 +2387,7 @@ async function executeDurableThreadMutation(request: Request, env: ForumCoordina
 			{ botIssue: receipt ? unavailableMutationIssue(receipt) : botServiceIssue("issue.service.mutationRecoveryPending", {}) });
 	}
 	await pruneThreadMutationReceipts(storage);
-	if (receipt) return renderThreadMutationReply(receipt, env, coordinator);
+	if (receipt) return renderThreadMutationReply(receipt, env, coordinator, runtimeReply);
 	const staged = stageThreadMutation(env.BICKR_KV, env.BICKR_D1);
 	const stagedContext: CoordinatorContext = { ...coordinator, receiptReply: undefined, stagingMutation: true, humanNotificationEventIds: [], cache: { entry: coordinator.cache?.entry ?? null } };
 	const response = await handleForumCoordinatorRequestExclusive(request, {
@@ -2363,6 +2395,9 @@ async function executeDurableThreadMutation(request: Request, env: ForumCoordina
 	}, stagedContext);
 	if (!response.ok) return response;
 	const thread = staged.thread();
+	// A prior reply is a read of this turn's canonical state. It has no plan
+	// or receipt, so a later call can proceed if that reply has been removed.
+	if (runtimeReply && !thread) return response;
 	const creation = /^\/forums\/[^/]+\/threads$/.test(new URL(request.url).pathname);
 	const plan: ThreadMutationPlan = {
 		id: crypto.randomUUID(), createdAt: Date.now(), ...identity,
@@ -2383,7 +2418,7 @@ async function executeDurableThreadMutation(request: Request, env: ForumCoordina
 	}
 }
 
-async function renderThreadMutationReply(reply: ThreadMutationReply, env: ForumCoordinatorEnv, coordinator: CoordinatorContext): Promise<Response> {
+async function renderThreadMutationReply(reply: ThreadMutationReply, env: ForumCoordinatorEnv, coordinator: CoordinatorContext, runtimeReply = false): Promise<Response> {
 	try {
 	if (reply.kind === "response") return restoreResponse(reply.response);
 	let thread = coordinator.storage ? await readCanonicalThread(coordinator.storage) : undefined;
@@ -2415,7 +2450,9 @@ async function renderThreadMutationReply(reply: ThreadMutationReply, env: ForumC
 	if (reply.kind === "repair") return ok({ repair: { kind: "repaired", document: thread } });
 	const comment = reply.commentId ? thread.comments.find((item) => item.id === reply.commentId) : undefined;
 	if ((!reply.allowDeleted && thread.deletedAt) || (reply.commentId && !comment)) throw new RepositoryError("not_found", "The mutation succeeded, but its result was deleted.", 410, { botIssue: deletedMutationIssue(reply) });
-	return okThread({ ...coordinator, objectId: reply.coordinator }, await mutationAvatarOverlay(env, thread), { thread, ...(comment ? { comment } : {}) }, { status: reply.status });
+	return okThread({ ...coordinator, objectId: reply.coordinator }, await mutationAvatarOverlay(env, thread), {
+		thread, ...(comment ? { comment } : {}), ...(runtimeReply ? { kind: "comment_created" } : {}),
+	}, { status: reply.status });
 	} catch (error) {
 		if (error instanceof RepositoryError && error.details?.botIssue && isCommittedBotServiceIssue(error.details.botIssue)) throw error;
 		console.error('Committed thread receipt result unavailable', error);
@@ -2464,7 +2501,7 @@ async function replayCoordinatorThreadMutation(env: ForumCoordinatorEnv, coordin
 	}, eventIds => {
 		if (!coordinator.waitUntil) return;
 		for (const eventId of eventIds) scheduleHumanNotificationFanout({ waitUntil: coordinator.waitUntil }, env.BICKR_D1, eventId);
-	});
+	}, coordinator.threadKvWriter);
 }
 
 async function recoverThreadMutations(env: Env, now: string): Promise<number> {

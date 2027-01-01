@@ -29,7 +29,7 @@ const thread: ThreadDocument = { id: 'thr_thread', type: 'thread', schemaVersion
 
 function harness() {
 	const events: BotRuntimeEvent[] = [];
-	const service = vi.fn(async () => ({ thread, comment }));
+	const service = vi.fn(async () => ({ kind: 'comment_created', thread, comment }));
 	const signal = new AbortController();
 	const db = { prepare: () => ({ bind: () => ({ first: async () => ({ threadId: 'thr_thread' }) }) }) } as unknown as RuntimeToolsRuntime['notificationDb'];
 	const runtime: RuntimeToolsRuntime = {

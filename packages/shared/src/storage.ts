@@ -135,7 +135,7 @@ export async function deleteKey(kv: KVNamespaceLike, key: string): Promise<void>
 	await retryKvMutation(`KV delete ${key}`, () => kv.delete(key));
 }
 
-function retryKvMutation(operation: string, run: () => Promise<void>): Promise<void> {
+export function retryKvMutation(operation: string, run: () => Promise<void>): Promise<void> {
 	return retryCloudflareOperation({
 		operation,
 		run,

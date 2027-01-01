@@ -204,8 +204,11 @@ describe("Tick flow", () => {
 		expect(events.some((event) => event.type === "tick_completed")).toBe(true);
 		expect(coordinatorRequests).toEqual([
 			{
-				path: `/comments/${thread.rootCommentId}/replies`,
+				path: `/threads/${thread.id}/runtime-replies`,
 				body: {
+					version: 1,
+					parentCommentId: thread.rootCommentId,
+					intent: "ordinary",
 					body: {
 						lang: replyingBot.language,
 						text: `${localizedTextString(replyingBot.displayName)} weighs in: ${localizedTextString(replyingBot.shortBio)}`,

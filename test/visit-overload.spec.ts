@@ -198,12 +198,12 @@ describe('D1 overload during a visit', () => {
 		expect(await runtimeRow(fixture.participant.id)).toMatchObject({ enabled: 1, activeRunId: null, leaseExpiresAt: null });
 	}, 30_000);
 
-	// The forum commits a reply, and its answer is lost with the typed
-	// unknown-outcome response. The participant inspects the thread and logs off.
+	// The forum commits a reply, but both responses are lost. The runtime
+	// reuses the first key and ends the visit with the original outcome unknown.
 	it('keeps a committed reply whose answer was lost, and ends the visit normally', async () => {
 		const fixture = await visitFixture('ovl-lost-reply');
 		const replyBody = 'A reply whose answer was lost.';
-		const mutations: string[] = [];
+		const mutations: Array<{ path: string; key: string | null }> = [];
 		const script = [
 			[{ id: 'call-reply', name: 'reply_to_comment', args: { commentId: fixture.comments[0]!.id, body: replyBody } }],
 			[{ id: 'call-inspect', name: 'read_thread_by_id', args: { threadRef: `t/${fixture.thread.id}` } }],
@@ -211,18 +211,20 @@ describe('D1 overload during a visit', () => {
 		const { outcome } = await recordVisit(fixture.participant.id, script, {
 			forumResponse: async (request, response) => {
 				if (request.method === 'GET') return response;
-				mutations.push(new URL(request.url).pathname);
+				mutations.push({ path: new URL(request.url).pathname, key: request.headers.get('x-bickr-idempotency-key') });
 				expect(response.ok).toBe(true);
 				return Response.json({ ok: false, error: 'service_busy_unknown_outcome', message: serviceBusyUnknownOutcomeMessage }, { status: 503 });
 			},
 		});
-		// One physical mutation, and no automatic resubmission.
-		expect(mutations).toHaveLength(1);
+		expect(mutations).toHaveLength(2);
+		expect(mutations[0]?.key).toBeTruthy();
+		expect(mutations[1]).toEqual(mutations[0]);
 		const stored = await testEnv.BICKR_D1.prepare('SELECT COUNT(*) AS count FROM comments_index WHERE author_bot_id = ? AND deleted_at IS NULL')
 			.bind(fixture.participant.id).first<{ count: number }>();
 		expect(stored?.count).toBe(1);
 		const reply = outcome.events.find(event => event.type === 'tool_result' && event.payload.name === 'reply_to_comment');
 		expect(reply?.payload.outcome, JSON.stringify(reply)).toBe('unknown');
+		expect(outcome.events.some(event => event.type === 'tool_call' && event.payload.name === 'read_thread_by_id')).toBe(false);
 		expect(outcome.run, JSON.stringify(outcome.run)).toMatchObject({ status: 'completed' });
 		expect(outcome.events.at(-1)).toMatchObject({ type: 'tick_completed' });
 		expect(outcome.runtimeState.run_failure_streak_v1).toBeUndefined();

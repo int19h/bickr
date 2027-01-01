@@ -191,7 +191,7 @@ export async function visitFixture(prefix: string, commentCount = 6) {
 		{ ownerUserId: ownerId, objectId: 'test-owner', queue: new ExclusiveOperationQueue() },
 	);
 	expect(edit.status, await edit.text()).toBe(200);
-	return { participant, forum, thread, comments, ownerId };
+	return { participant, forum, thread, comments, ownerId, cookie };
 }
 
 export type VisitOutcome = {

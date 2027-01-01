@@ -51,6 +51,10 @@ export type HumanNotificationInsertRow = {
  * the notice, so a late insert must not bring it back.
  */
 export type HumanNotificationSource = { kind: "participant" | "thread" | "comment"; id: string };
+type FirstFanoutPage = { eventId: string; now: string };
+
+const pendingFirstFanoutPageSql = `EXISTS (SELECT 1 FROM human_notification_fanout
+	WHERE event_id = ? AND phase = 'pending' AND scope_index = 0 AND user_cursor = '' AND expires_at > ?)`;
 
 /**
  * SQL that is true while the participant named by `parameter` is live: not
@@ -106,8 +110,16 @@ export function insertHumanNotificationWhileLive(
 	input: HumanNotificationInput,
 	sources: readonly HumanNotificationSource[],
 ): D1PreparedStatementLike {
+	return insertLiveNotificationRow(db, humanNotificationInsertRow(input), sources);
+}
+
+function insertLiveNotificationRow(
+	db: D1DatabaseLike,
+	row: HumanNotificationInsertRow,
+	sources: readonly HumanNotificationSource[],
+	page?: FirstFanoutPage,
+): D1PreparedStatementLike {
 	if (sources.length === 0) throw new RangeError("An owner notice needs at least one source.");
-	const row = humanNotificationInsertRow(input);
 	return db
 		.prepare(
 			`INSERT OR IGNORE INTO human_notifications (
@@ -117,31 +129,31 @@ export function insertHumanNotificationWhileLive(
 				title, title_lang, body, body_lang, url_path, spotlight_id, spotlight_label,
 				created_at, read_at, archived_at
 			) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, NULL
-			WHERE ${liveSourcesSql(sources)} AND ${maintenanceOffSql}`,
+			WHERE ${liveSourcesSql(sources)} AND ${maintenanceOffSql}${page ? ` AND ${pendingFirstFanoutPageSql}` : ""}`,
 		)
-		.bind(...humanNotificationInsertBindings(row), ...sources.map((source) => source.id));
+		.bind(...humanNotificationInsertBindings(row), ...sources.map((source) => source.id), ...(page ? [page.eventId, page.now] : []));
 }
 
 /**
  * Update the Spotlight fields of an owner notice that already exists with this
  * event key, under the same source and maintenance conditions as the insert.
  */
-export function annotateSpotlightHumanNotificationWhileLive(
+export function insertOrAnnotateSpotlightHumanNotification(
 	db: D1DatabaseLike,
-	input: HumanNotificationInput & { spotlightId: string; spotlightLabel: string },
+	row: HumanNotificationInsertRow & { spotlightId: string; spotlightLabel: string },
 	sources: readonly HumanNotificationSource[],
-): D1PreparedStatementLike {
-	if (sources.length === 0) throw new RangeError("An owner notice needs at least one source.");
-	const title = localizedTextFromStored(input.title);
-	const body = localizedTextFromStored(input.body);
-	return db
-		.prepare(
+	page?: FirstFanoutPage,
+): D1PreparedStatementLike[] {
+	return [
+		insertLiveNotificationRow(db, row, sources, page),
+		db.prepare(
 			`UPDATE human_notifications
 			 SET spotlight_id = ?, spotlight_label = ?, title = ?, title_lang = ?, body = ?, body_lang = ?, url_path = ?
-			 WHERE user_id = ? AND event_key = ? AND ${liveSourcesSql(sources)} AND ${maintenanceOffSql}`,
+			 WHERE user_id = ? AND event_key = ? AND ${liveSourcesSql(sources)} AND ${maintenanceOffSql}${page ? ` AND ${pendingFirstFanoutPageSql}` : ""}`,
 		)
-		.bind(input.spotlightId, input.spotlightLabel, title.text, title.lang, body.text, body.lang, input.urlPath,
-			input.userId, input.eventKey, ...sources.map((source) => source.id));
+		.bind(row.spotlightId, row.spotlightLabel, row.title, row.titleLang, row.body, row.bodyLang, row.urlPath,
+			row.userId, row.eventKey, ...sources.map((source) => source.id), ...(page ? [page.eventId, page.now] : [])),
+	];
 }
 
 /** Run the write statements of one owner notice in one maintenance-gated batch. */

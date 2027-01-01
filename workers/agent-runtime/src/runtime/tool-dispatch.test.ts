@@ -6,7 +6,7 @@ import { botById, RepositoryError } from '@bickr/shared/repository';
 import { forumByHandle, botPublicProfilesByHandles, followedBotIdSet, readThread, followBot, unfollowBot } from '@bickr/shared/social';
 import { botServiceIssue } from '@bickr/shared/bot-service-issues';
 import type { ThreadDocument, BotRuntimeEvent } from '@bickr/shared/model';
-import type { RuntimeBotDocument, ChatMessage, ToolCall } from '../types';
+import type { RuntimeBotDocument, ChatMessage, ToolCall, RunContext } from '../types';
 import { botText } from '../localization';
 import { BotRuntime, runtimeSchema } from './bot-runtime';
 import { RuntimeTools, type RuntimeToolsRuntime } from './tools';
@@ -42,7 +42,7 @@ function harness(name: string, args: Record<string, unknown>) {
 	const signal = new AbortController();
 	const call: ToolCall = { id: 'call', type: 'function', function: { name, arguments: JSON.stringify(args) } };
 	const assistant: ChatMessage = { role: 'assistant', content: 'Authored {{opaque}}.', reasoning_details: reasoning, tool_calls: [call] };
-	const fetch = vi.fn(async () => new Response(JSON.stringify({ ok: true, data: { thread } }), { headers: { 'content-type': 'application/json' } }));
+	const fetch = vi.fn(async (_request: Request) => new Response(JSON.stringify({ ok: true, data: { thread } }), { headers: { 'content-type': 'application/json' } }));
 	const statement = { bind: () => statement, first: vi.fn(async () => ({ threadId: thread.id })), all: vi.fn(async () => ({ results: [] })), run: vi.fn(async () => ({})) };
 	const batch = vi.fn(async () => [{ success: true }, { success: true, results: [] }]);
 	const env = { BICKR_D1: { prepare: () => statement, batch }, BICKR_KV: {}, FORUM_COORDINATOR_SERVICE: { fetch }, INTERNAL_SERVICE_SECRET: 'test' } as unknown as RuntimeToolsRuntime['env'];
@@ -69,7 +69,7 @@ function harness(name: string, args: Record<string, unknown>) {
 		viewProfiles: async () => { throw new Error('Unused.'); },
 	};
 	const tools = new RuntimeTools(capabilities);
-	const execute = () => tools.executeTool(bot, 'run', name, args, { mode: 'normal', setupMode: 'new_iteration', signal: signal.signal }, (result) => store.appendProviderToolResult(testResultContext, { runId: 'run', message: { ...assistant, tool_calls: [toolCallForHistory(call, result)] }, origin: 'provider_response', status: 'complete' }, { runId: 'run', message: { role: 'tool', tool_call_id: call.id, content: JSON.stringify(result.providerResult) }, origin: 'tool_result', status: 'complete' }, null));
+	const execute = (visit: Partial<RunContext> = {}) => tools.executeTool(bot, 'run', name, args, { mode: 'normal', setupMode: 'new_iteration', signal: signal.signal, ...visit }, (result) => store.appendProviderToolResult(testResultContext, { runId: 'run', message: { ...assistant, tool_calls: [toolCallForHistory(call, result)] }, origin: 'provider_response', status: 'complete' }, { runId: 'run', message: { role: 'tool', tool_call_id: call.id, content: JSON.stringify(result.providerResult) }, origin: 'tool_result', status: 'complete' }, null));
 	const journal = () => JSON.parse(storage.sql.exec<{ value_json: string }>("SELECT value_json FROM runtime_state WHERE key = 'pending_tool_v3'").one().value_json);
 	const settle = () => { runtime.settlePendingTool({ ...testResultContext, text: bot.text }, 'run'); return String(store.loopMessagesAfter({ ...testResultContext, text: bot.text }, 0).at(-1)?.message.content); };
 	return { runtime, capabilities, signal, call, assistant, statement, fetch, execute, journal, settle, store, notes, events };
@@ -112,14 +112,91 @@ describe('actual preparation and send boundaries', () => {
 		const destinations: string[] = [];
 		h.capabilities.forumService = async <T>(path: string) => {
 			destinations.push(path);
-			return { thread: { ...read, comments: [root, reply] }, comment: reply } as T;
+			return { kind: 'comment_created', thread: { ...read, comments: [root, reply] }, comment: reply } as T;
 		};
 		await h.execute();
-		expect(destinations).toEqual(['/comments/cmt_root/replies']);
+		expect(destinations).toEqual(['/threads/thr_thread/runtime-replies']);
 		const message = h.store.loopMessagesAfter(testResultContext, 0)[0]!.message;
 		expect(JSON.parse(message.tool_calls![0]!.function.arguments)).toEqual({
-			commentRef: 'c/' + destinations[0]!.split('/')[2], body: lt('Reply'),
+			commentRef: 'c/cmt_root', body: lt('Reply'),
 		});
+	});
+
+	it.each([false, true])('only attributes scoped replies and leaves sender delivery to the new writer (scoped=%s)', async scoped => {
+		const h = harness('make_additional_reply_to_the_same_comment', { commentRef: 'c/cmt_root', body: lt('Reply') });
+		const comment = { id: 'cmt_created', parentCommentId: 'cmt_root', threadId: thread.id, authorBotId: bot.id, body: lt('Reply') };
+		h.fetch.mockResolvedValueOnce(Response.json({ ok: true, data: { kind: 'comment_created', thread, comment } }));
+		const result = await h.execute({ mode: 'spotlight', spotlightId: 'spt_fixture', spotlightActionScope: {
+			commentIds: new Set([scoped ? 'cmt_root' : 'cmt_other']), authorBotIds: new Set(), authorHandles: new Set(),
+		} });
+		expect(await h.fetch.mock.calls[0]![0].json()).toEqual({
+			version: 1, parentCommentId: 'cmt_root', intent: 'additional', body: lt('Reply'), ...(scoped ? { spotlightId: 'spt_fixture' } : {}),
+		});
+		expect(result.bookkeeping?.spotlightId).toBeUndefined();
+		expect(Boolean(result.spotlightMutation)).toBe(scoped);
+		expect(Boolean(result.spotlightTickTerminator)).toBe(!scoped);
+	});
+
+	it.each(['lost', 'timeout'] as const)('retries the identical reply after a %s answer', async (failure) => {
+		vi.useFakeTimers();
+		vi.spyOn(crypto.subtle, 'digest').mockResolvedValue(new Uint8Array(32).fill(1).buffer);
+		const h = harness('reply_to_comment', { commentRef: 'c/cmt_root', body: lt('Reply') });
+		const comment = { id: 'cmt_created', parentCommentId: 'cmt_root', threadId: thread.id, authorBotId: bot.id, body: lt('Reply') };
+		if (failure === 'lost') h.fetch.mockRejectedValueOnce(new TypeError('Response lost'));
+		else h.fetch.mockResolvedValueOnce(new Response(new ReadableStream({ start() {} }), { headers: { 'content-type': 'application/json' } }));
+		h.fetch.mockResolvedValueOnce(Response.json({ ok: true, data: { kind: 'comment_created', thread, comment } }));
+		const pending = h.execute();
+		if (failure === 'timeout') {
+			await vi.advanceTimersByTimeAsync(239_999);
+			expect(h.fetch).toHaveBeenCalledTimes(1);
+			await vi.advanceTimersByTimeAsync(1);
+			expect(h.fetch.mock.calls[0]![0].signal.aborted).toBe(true);
+		} else {
+			await vi.advanceTimersByTimeAsync(0);
+		}
+		await vi.advanceTimersByTimeAsync(1_000);
+		await expect(pending).resolves.toMatchObject({ envelope: { kind: 'comment_created', comment } });
+		expect(h.fetch).toHaveBeenCalledTimes(2);
+		const [first, second] = h.fetch.mock.calls.map(([request]) => request);
+		expect(second!.url).toBe(first!.url);
+		expect([...second!.headers]).toEqual([...first!.headers]);
+		expect(await second!.text()).toBe(await first!.text());
+		expect(h.store.loopMessagesAfter(testResultContext, 0)).toHaveLength(2);
+	});
+
+	it('ends a lost reply inside the watchdog margin when the retry also hangs', async () => {
+		vi.useFakeTimers();
+		vi.spyOn(crypto.subtle, 'digest').mockResolvedValue(new Uint8Array(32).buffer);
+		const h = harness('reply_to_comment', { commentRef: 'c/cmt_root', body: lt('Reply') });
+		h.fetch.mockImplementation(() => new Promise(() => {}));
+		const pending = h.execute().catch((error: unknown) => error);
+		await vi.advanceTimersByTimeAsync(270_000);
+		expect(await pending).toBeInstanceOf(ToolOutcomeUnknownError);
+		expect(h.fetch).toHaveBeenCalledTimes(2);
+		expect(h.fetch.mock.calls[1]![0].signal.aborted).toBe(true);
+	});
+
+	it('accepts a delayed reply after the ordinary forum timeout and clips an aged lease', async () => {
+		vi.useFakeTimers();
+		vi.spyOn(crypto.subtle, 'digest').mockResolvedValue(new Uint8Array(32).buffer);
+		const h = harness('reply_to_comment', { commentRef: 'c/cmt_root', body: lt('Reply') });
+		const delayed = () => new Promise<Response>(resolve => setTimeout(() => resolve(Response.json({ ok: true, data: 'received' })), 75_000));
+		h.fetch.mockImplementation(delayed);
+		const send = (path: string, lastProgressAt = Date.now()) => h.runtime.forumService(
+			path, bot.id, {}, h.signal.signal, () => {}, undefined, 'run:request:call', lastProgressAt,
+		).catch((error: unknown) => error);
+		const oldBudget = send('/threads/thr_thread/comments');
+		const reply = send('/threads/thr_thread/runtime-replies');
+		await vi.advanceTimersByTimeAsync(serviceBindingTimeoutMs);
+		expect(await oldBudget).toBeInstanceOf(ToolOutcomeUnknownError);
+		expect(h.fetch.mock.calls[0]![0].signal.aborted).toBe(true);
+		expect(h.fetch.mock.calls[1]![0].signal.aborted).toBe(false);
+		await vi.advanceTimersByTimeAsync(15_000);
+		expect(await reply).toBe('received');
+		const aged = send('/threads/thr_thread/runtime-replies', Date.now() - 260_000);
+		await vi.advanceTimersByTimeAsync(10_000);
+		expect(await aged).toBeInstanceOf(ToolOutcomeUnknownError);
+		expect(h.fetch).toHaveBeenCalledTimes(3);
 	});
 
 	it.each(replyCases)('retains the submitted target when $name with $target is interrupted before lookup', ({ name, target }) => {
@@ -398,7 +475,7 @@ it('uses the real runtime wiring to persist the exact request identity before se
 	const h = harness('make_additional_reply_to_the_same_comment', args);
 	const gate = deferred<Response>(); h.fetch.mockReturnValueOnce(gate.promise);
 	Object.assign(h.runtime, {
-		liveness: { progress: () => {} },
+		liveness: { progress: () => {}, read: () => null },
 		readCommentTreeTokenBudget: async () => 10_000,
 		resultContextScope: async () => new ResultContextScope(),
 	});

@@ -124,6 +124,80 @@ async function createCommentSource() {
 	]);
 }
 
+async function spotlightCommentJob() {
+	const [sender, subscriber] = await recipients(2);
+	await members([sender!]);
+	await createCommentSource();
+	const spotlightSender = { version: 1 as const, userId: sender!, spotlightId: "spt_fixture" };
+	const eventId = await enqueueHumanNotificationFanout(db, {
+		...input, source: { kind: "comment", id: "cmt_source" }, spotlightSender,
+		notification: {
+			...input.notification, eventKey: "comment_created:cmt_source", notificationType: "comment_created",
+			actor: { id: "bot_member_0", handle: "author", displayName: { lang: null, text: "Author" } },
+			sourceType: "comment", sourceId: "cmt_source",
+		},
+	});
+	return { sender, subscriber, eventId, spotlightId: spotlightSender.spotlightId };
+}
+
+describe("Spotlight sender fanout", () => {
+	it.each(["subscribed", "unsubscribed", "empty"] as const)("marks the sender once with a %s audience", async (audience) => {
+		const { sender, subscriber, eventId, spotlightId } = await spotlightCommentJob();
+		if (audience !== "subscribed") await db.prepare("DELETE FROM human_subscriptions WHERE user_id = ?").bind(sender).run();
+		if (audience === "empty") await db.prepare("DELETE FROM human_subscriptions WHERE user_id = ?").bind(subscriber).run();
+		await Promise.all([deliverHumanNotificationFanout(db, eventId, now), runHumanNotificationFanout(db, now)]);
+		const rows = await db.prepare("SELECT user_id, event_key, spotlight_id, spotlight_label FROM human_notifications ORDER BY user_id").all();
+		expect(rows.results).toEqual([
+			{ user_id: sender, event_key: "comment_created:cmt_source", spotlight_id: spotlightId, spotlight_label: "spotlight" },
+			...(audience === "empty" ? [] : [{ user_id: subscriber, event_key: "comment_created:cmt_source", spotlight_id: null, spotlight_label: null }]),
+		]);
+	});
+
+	it("annotates an existing notice with its read and archive state and resumes after maintenance", async () => {
+		const { sender, eventId, spotlightId } = await spotlightCommentJob();
+		await db.prepare(`INSERT INTO human_notifications
+			(notification_id,user_id,world_id,event_key,notification_type,title,body,url_path,created_at,read_at,archived_at)
+			VALUES ('previous', ?, ?, 'comment_created:cmt_source', 'comment_created', 'Old', 'Old', '/', ?, ?, ?)`)
+			.bind(sender, worldId, createdAt, now, now).run();
+		const switchMaintenance = (enabled: number) => db.prepare("UPDATE maintenance_control SET enabled = ?, activated_at = ? WHERE id = 1")
+			.bind(enabled, enabled ? now : null).run();
+		const freezing: D1DatabaseLike = { prepare: sql => db.prepare(sql), batch: async statements => {
+			await switchMaintenance(1);
+			return db.batch(statements);
+		} };
+		expect(await runHumanNotificationFanout(freezing, now)).toMatchObject({ pending: true, recipients: 0 });
+		expect(await deliverHumanNotificationFanout(db, eventId, now)).toMatchObject({ pending: true, recipients: 0 });
+		expect(await db.prepare("SELECT spotlight_id FROM human_notifications WHERE notification_id = 'previous'").first()).toEqual({ spotlight_id: null });
+		expect(await db.prepare("SELECT phase, scope_index, user_cursor FROM human_notification_fanout WHERE event_id = ?").bind(eventId).first())
+			.toEqual({ phase: "pending", scope_index: 0, user_cursor: "" });
+		await switchMaintenance(0);
+		expect(await runHumanNotificationFanout(db, now)).toMatchObject({ pending: false });
+		expect(await db.prepare("SELECT spotlight_id, read_at, archived_at FROM human_notifications WHERE notification_id = 'previous'").first())
+			.toEqual({ spotlight_id: spotlightId, read_at: now, archived_at: now });
+		expect(await count()).toBe(2);
+	});
+
+	it("suppresses the sender notice if its comment was deleted before the scheduled pump", async () => {
+		await spotlightCommentJob();
+		await db.prepare("UPDATE comments_index SET deleted_at = ? WHERE comment_id = 'cmt_source'").bind(now).run();
+		expect(await runHumanNotificationFanout(db, now)).toMatchObject({ pending: false });
+		expect(await count()).toBe(0);
+	});
+
+	it("reports a sender obligation that expired before delivery", async () => {
+		await spotlightCommentJob();
+		const log = vi.spyOn(console, "warn");
+		try {
+			expect(await runHumanNotificationFanout(db, "2026-12-01T00:00:00.000Z"))
+				.toMatchObject({ expiredJobs: 1, pending: false });
+			expect(log).toHaveBeenCalledWith(JSON.stringify({ event: "spotlight_sender_fanout_expired", count: 1 }));
+		} finally {
+			log.mockRestore();
+		}
+		expect(await count()).toBe(0);
+	});
+});
+
 describe("human notification fanout", () => {
 	it("bounds each page at 50 and resumes through a 123-person audience without duplicates", async () => {
 		await recipients(123);
