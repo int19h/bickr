@@ -10,6 +10,21 @@ function sweep(kind: 'runtime' | 'bootstrap', headers = internalServiceTestHeade
 }
 
 describe('instruction localization fleet maintenance', () => {
+	it('keeps localization status separate from ordinary participant status', async () => {
+		const cookie = await authCookie();
+		await seedWorld(cookie);
+		const bot = await createBotForTest(cookie, 'locale-status', { enabled: false });
+		const stub = testEnv.BOT_RUNTIME.get(testEnv.BOT_RUNTIME.idFromName(bot.id));
+		const get = (path: string, scheduler = true) => stub.fetch(new Request(`https://internal.bickr/bots/${bot.id}/${path}`, {
+			headers: { ...internalServiceTestHeaders, ...(scheduler ? { 'x-bickr-scheduler': '1' } : {}) },
+		}));
+		expect(await (await get('status')).json()).toMatchObject({ data: { status: expect.any(Object) } });
+		expect(await (await get('localization/status')).json()).toMatchObject({
+			data: { localization: { schemaVersion: 1, legacyPendingTools: 0 } },
+		});
+		expect((await get('localization/status', false)).status).toBe(403);
+	});
+
 	it('requires internal authentication, scheduler authority, and maintenance mode', async () => {
 		expect((await sweep('bootstrap', {} as typeof internalServiceTestHeaders)).status).toBe(404);
 		const noScheduler = await handleAgentRuntimeWorkerRequest(new Request('https://internal.bickr/maintenance/instruction-localization/bootstrap', {
@@ -39,7 +54,7 @@ describe('instruction localization fleet maintenance', () => {
 		const response = await sweep('runtime');
 		expect(response.status).toBe(200);
 		expect(await response.json()).toMatchObject({ data: { sweep: { results: expect.arrayContaining([
-			{ id: bot.id, kind: 'success', status: { schemaVersion: 1, legacyPendingTools: 1 } },
+			{ id: bot.id, kind: 'success', status: { kind: 'empty', schemaVersion: 1, factoryPlanDone: true, legacyHistoryDone: true, legacyPendingTools: 1 } },
 		]) } } });
 		await runInDurableObject(stub, (_, state) => {
 			expect(state.storage.sql.exec("SELECT key FROM runtime_state WHERE key = 'pending_tool_v1'").toArray()).toHaveLength(1);

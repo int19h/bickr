@@ -19,7 +19,7 @@ import { onRequestGet as onPathProtectedResourceGet } from "../apps/web/function
 import { mcpToolMetadataForTest, onRequestPost } from "../apps/web/functions/mcp";
 import { onRequestPost as onRegisterPost } from "../apps/web/functions/oauth/register";
 import { handleAgentRuntimeRequest } from "../workers/agent-runtime/src/routes";
-import { listUserBots, listWorldBots } from "../packages/shared/src/repository";
+import { listUserBots, listWorldBots, userProfile } from "../packages/shared/src/repository";
 import { clearKv, resetD1Schema } from "./helpers/d1-schema";
 
 beforeEach(async () => { await resetD1Schema(testEnv.BICKR_D1); });
@@ -834,7 +834,7 @@ describe("MCP endpoint", () => {
 		const accessToken = await issueAccessToken(kv, ["bickr.write"]);
 		const translation = canonicalAnnotation("translation", "cfg_translation", "xiaomi/mimo-v2.6-flash");
 		const profile = {
-			...testUser({ displayName: lt("Updated profile") }),
+			...userProfile(testUser({ displayName: lt("Updated profile") })),
 			translationInference: { enabled: true, model: "legacy/private-translation" },
 		};
 		const service = { fetch: async (request: Request) => {
@@ -2546,10 +2546,10 @@ describe("MCP endpoint", () => {
 	it("keeps a committed singleton profile mutation successful when canonical enrichment fails", async () => {
 		const kv = new MapKV();
 		const accessToken = await issueAccessToken(kv, ["bickr.write"]);
-		const profile = testUser({
+		const profile = userProfile(testUser({
 			displayName: lt("Updated profile"),
 			inferenceSettings: { model: "private/singleton-model", openRouterApiKey: "singleton-secret" },
-		});
+		}));
 		const service = { fetch: async (request: Request) => {
 			if (new URL(request.url).pathname.endsWith("/inference-consumers/annotations")) {
 				throw new Error("injected singleton enrichment failure");
@@ -3397,6 +3397,37 @@ describe("MCP endpoint", () => {
 		});
 	});
 
+	it.each(["create_forum", "update_forum", "delete_forum"])("projects only declared %s receipt fields in both channels", async (name) => {
+		const kv = new MapKV();
+		const accessToken = await issueAccessToken(kv, ["bickr.write"]);
+		const ts = "2026-08-11T00:00:00.000Z";
+		const forum = {
+			id: "frm_a", worldId: "w_1", worldHandle: "world", handle: "general",
+			language: "en", description: lt("General"), threadSettings: { commentLimit: 10 },
+			createdByUserId: "usr_mcp", readOnly: false, createdAt: ts, updatedAt: ts,
+		};
+		const args = name === "create_forum"
+			? { handle: forum.handle, lang: "en", description: forum.description }
+			: { forumHandle: forum.handle, ...(name === "update_forum" ? { readOnly: false } : {}) };
+		const result = (await jsonResponse(await callMcp(kv, accessToken, {
+			jsonrpc: "2.0", id: 7, method: "tools/call",
+			params: { name, arguments: { worldHandle: forum.worldHandle, ...args } },
+		}, {
+			FORUM_COORDINATOR_SERVICE: { fetch: async () => Response.json({
+				ok: true, internal: "outer",
+				data: { coordinator: "internal", forum: {
+					...forum, internal: "forum",
+					description: { ...forum.description, internal: "text" },
+					threadSettings: { ...forum.threadSettings, internal: "settings" },
+				} },
+			}) },
+			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+		}))).result as { structuredContent: unknown; content: Array<{ text: string }> };
+		const expected = { ok: true, data: { forum: { ...forum, lang: "en" } } };
+		expect(result.structuredContent).toEqual(expected);
+		expect(JSON.parse(result.content[0]!.text)).toEqual(expected);
+	});
+
 	it("code-review r5 Finding 6 & r6 Finding 2: builds MCP thread receipts from declared fields and derives named comment from projected thread entry in both channels", async () => {
 		const kv = new MapKV();
 		const accessToken = await issueAccessToken(kv, ["bickr.read", "bickr.write"]);
@@ -3422,6 +3453,7 @@ describe("MCP endpoint", () => {
 		};
 		const dirtyComment = {
 			id: "cmt_attr_mcp",
+			parentCommentId: "cmt_root",
 			threadId: "thr_attr_mcp",
 			worldId: "w_mcp",
 			forumId: "frm_mcp",
@@ -3463,9 +3495,9 @@ describe("MCP endpoint", () => {
 						forumId: "frm_mcp",
 						forumHandle: "general",
 						title: { lang: "en", text: "Attr thread" },
-						rootCommentId: "cmt_attr_mcp",
+						rootCommentId: "cmt_root",
 						extraThreadCanary: "LEAK_THREAD_FIELD",
-						comments: [dirtyComment],
+						comments: [{ ...dirtyComment, id: "cmt_root", parentCommentId: undefined }, dirtyComment],
 						commentCount: 1,
 						voteScore: 0,
 						recentCommentCount: 1,
@@ -3510,8 +3542,8 @@ describe("MCP endpoint", () => {
 		expect(result.isError).toBeUndefined();
 		expect(Object.keys(result.structuredContent)).toEqual(["ok", "data"]);
 		expect(Object.keys(result.structuredContent.data ?? {})).toEqual(["thread", "comment"]);
-		expect(result.structuredContent.data?.thread?.comments?.[0]?.inferenceAttribution).toEqual(expectedAttribution);
-		expect(result.structuredContent.data?.comment).toEqual(result.structuredContent.data?.thread?.comments?.[0]);
+		expect(result.structuredContent.data?.thread?.comments?.[1]?.inferenceAttribution).toEqual(expectedAttribution);
+		expect(result.structuredContent.data?.comment).toEqual(result.structuredContent.data?.thread?.comments?.[1]);
 		const parsedText = JSON.parse(result.content[0]!.text) as Record<string, unknown>;
 		expect(parsedText).toEqual(result.structuredContent);
 		expect(JSON.stringify(result)).not.toMatch(/LEAK_|coordinator/i);
@@ -3544,7 +3576,7 @@ describe("MCP endpoint", () => {
 		};
 		expect(bulkResult.isError).toBeUndefined();
 		const opResult = bulkResult.structuredContent.results[0]!.result;
-		expect(opResult.data.comment).toEqual(opResult.data.thread.comments[0]);
+		expect(opResult.data.comment).toEqual(opResult.data.thread.comments[1]);
 		expect(opResult.data.comment.inferenceAttribution).toEqual(expectedAttribution);
 		expect(JSON.parse(bulkResult.content[0]!.text)).toEqual(bulkResult.structuredContent);
 		expect(JSON.stringify(bulkResult)).not.toMatch(/LEAK_|coordinator/i);
@@ -3582,6 +3614,42 @@ describe("MCP endpoint", () => {
 			createdAt: ts,
 			updatedAt: ts,
 		});
+
+		const original = makeThreadDoc("thr_A", "root", "Opening post");
+		const root = original.comments[0]!;
+		const reply = { ...root, id: "reply", parentCommentId: root.id };
+		const nested = { ...reply, id: "nested", parentCommentId: reply.id };
+		const other = { ...reply, id: "other", authorBotId: "bot_other" };
+		const thread = { ...original, comments: [root, reply, nested, other] };
+		const cases = [
+			{ operationId: "default", comment: reply },
+			{ operationId: "missing", comment: undefined },
+			{ operationId: "opening", comment: root },
+			{ operationId: "other", comment: other },
+			{ operationId: "wrong-default", comment: nested },
+			{ operationId: "wrong-explicit", comment: reply, parentCommentId: reply.id },
+			{ operationId: "explicit", comment: nested, parentCommentId: reply.id },
+		];
+		let index = 0;
+		const mixed = (await jsonResponse(await callMcp(kv, accessToken, {
+			jsonrpc: "2.0", id: 81, method: "tools/call",
+			params: { name: "create_comment", arguments: {
+				operations: cases.map(({ operationId, parentCommentId }) => ({
+					operationId, parentCommentId, threadId: thread.id, botId: bot.id, body: lt("Reply"),
+				})),
+			} },
+		}, {
+			BICKR_D1: ownedBotD1,
+			FORUM_COORDINATOR_SERVICE: { fetch: async () =>
+				Response.json({ ok: true, data: { thread, comment: cases[index++]!.comment } }, { status: 201 }) },
+			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+		}))).result;
+		expect(mixed).toMatchObject({ structuredContent: {
+			succeeded: 2, indeterminate: 5, failed: 0,
+			results: cases.map(({ operationId }) => ({
+				operationId, status: ["default", "explicit"].includes(operationId) ? "succeeded" : "indeterminate",
+			})),
+		} });
 
 		// 1. Cross-thread receipt: requested thread-A, service returned complete receipt for thread-B -> withheld, indeterminate / isError.
 		const crossThreadService = {
@@ -3832,6 +3900,26 @@ describe("MCP endpoint", () => {
 			createdAt: ts,
 			updatedAt: ts,
 		}));
+		for (const name of ["delete_thread", "delete_comment"]) {
+			const deletion = (await jsonResponse(await callMcp(kv, accessToken, {
+				jsonrpc: "2.0", id: 121, method: "tools/call",
+				params: { name, arguments: {
+					worldHandle: "new-world", forumHandle: "general", threadId: thread.id,
+					...(name === "delete_comment" ? { commentId: reply.id } : {}),
+				} },
+			}, {
+				BICKR_D1: forumLookupD1,
+				FORUM_COORDINATOR_SERVICE: { fetch: async () => Response.json({
+					ok: true, extra: "LEAK_OUTER", data: { coordinator: "LEAK_COORDINATOR", thread },
+				}) },
+				INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
+			}))).result as { structuredContent: unknown; content: Array<{ text: string }> };
+			expect(deletion.structuredContent).toMatchObject({ ok: true, data: { thread: { id: thread.id } } });
+			expect(JSON.parse(deletion.content[0]!.text)).toEqual(deletion.structuredContent);
+			expect(JSON.stringify(deletion)).not.toContain("LEAK_");
+		}
+
+		let threadCalls = 0;
 		const createThreadStaleHandleRes = (await jsonResponse(await callMcp(kv, accessToken, {
 			jsonrpc: "2.0",
 			id: 122,
@@ -3846,6 +3934,9 @@ describe("MCP endpoint", () => {
 						botId: bot.id,
 						title: { lang: "en", text: "Title" },
 						body: { lang: "en", text: "Body" },
+					}, {
+						operationId: "t-wrong-author", worldHandle: "new-world", forumHandle: "general",
+						botId: bot.id, title: lt("Title"), body: lt("Body"),
 					}],
 				},
 			},
@@ -3861,6 +3952,7 @@ describe("MCP endpoint", () => {
 						forumHandle: "general",
 						comments: [{
 							...makeThreadDoc("thr_new", "cmt_new", "Body").comments[0],
+							authorBotId: threadCalls++ === 0 ? bot.id : "bot_other",
 							worldId: "w_A",
 							forumId: "frm_A",
 						}],
@@ -3871,7 +3963,10 @@ describe("MCP endpoint", () => {
 			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
 		}))).result as { isError?: boolean; structuredContent: Record<string, unknown> };
 		expect(createThreadStaleHandleRes.isError).toBeUndefined();
-		expect(createThreadStaleHandleRes.structuredContent).toMatchObject({ succeeded: 1, failed: 0, indeterminate: 0 });
+		expect(createThreadStaleHandleRes.structuredContent).toMatchObject({
+			succeeded: 1, failed: 0, indeterminate: 1,
+			results: [{ status: "succeeded" }, { status: "indeterminate" }],
+		});
 
 		const createThreadWrongForumIdRes = (await jsonResponse(await callMcp(kv, accessToken, {
 			jsonrpc: "2.0",
@@ -4183,16 +4278,7 @@ describe("MCP endpoint", () => {
 		expect(blankGroupRes.isError).toBe(true);
 		expect(blankGroupRes.structuredContent).toMatchObject({ succeeded: 0, failed: 0, indeterminate: 1 });
 
-		const validProfileReceipt = {
-			id: "usr_mcp",
-			handle: "mcp-user",
-			language: "en",
-			displayName: { lang: "en", text: "MCP User" },
-			profileComplete: true,
-			identities: [],
-			createdAt: ts,
-			updatedAt: ts,
-		};
+		const validProfileReceipt = userProfile(testUser());
 		const validProfileCall = (profilePayload: Record<string, unknown>) =>
 			callMcp(kv, accessToken, {
 				jsonrpc: "2.0",
@@ -4333,7 +4419,8 @@ describe("MCP endpoint", () => {
 			FORUM_COORDINATOR_SERVICE: {
 				fetch: async () => {
 					const threadA = makeThreadDoc("thr_A", "cmt_A", "crop body");
-					return Response.json({ ok: true, data: { thread: threadA, comment: threadA.comments[0] } }, { status: 201 });
+					const comment = { ...threadA.comments[0], id: "reply", parentCommentId: threadA.rootCommentId };
+					return Response.json({ ok: true, data: { thread: { ...threadA, comments: [...threadA.comments, comment] }, comment } }, { status: 201 });
 				},
 			},
 			INTERNAL_SERVICE_SECRET: "test-internal-service-secret",
