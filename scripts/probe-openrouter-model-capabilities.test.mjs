@@ -1225,6 +1225,23 @@ describe('incremental probe evidence', () => {
 		});
 	});
 
+	it('counts only the priced batch as projected in a bounded dry run', async () => {
+		const a = { id: 'vendor/a' };
+		const z = { id: 'vendor/z' };
+		await fixture([free, a, z], successful, async ({ run, requests, directory }) => {
+			const seed = await run('seed', ['--mode', 'full']);
+			requests.length = 0;
+			const artifact = path.join(directory, 'estimate.json');
+			await run('plan', ['--mode', 'full', '--batch-size', '1', '--dry-run', '--artifact', artifact], seed.output);
+			expect(requests).toEqual([]);
+			expect(JSON.parse(await fs.readFile(artifact, 'utf8'))).toMatchObject({
+				stagedModelCount: 1,
+				catalogCoverage: { projectedModelCount: 1, pinnedModelCount: 1, complete: false, uncoveredModelIds: [z.id] },
+				capabilityProbeProjection: { models: 1 },
+			});
+		});
+	});
+
 	it('publishes valid retained rows when a bounded full refresh defers them', async () => {
 		const a = { id: 'vendor/a' };
 		const z = { id: 'vendor/z' };

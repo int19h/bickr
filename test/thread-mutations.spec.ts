@@ -40,6 +40,51 @@ async function expectCommittedResultUnavailable(response: Response): Promise<voi
 }
 
 describe("durable thread mutations", () => {
+	it.each(["queued", "staging"])("checks maintenance once at queue entry when the switch changes while %s", async (phase) => {
+		const f = await fixture();
+		const held = deferred<void>();
+		const release = deferred<void>();
+		class HeldQueue extends ExclusiveOperationQueue {
+			override run<T>(operation: () => Promise<T>): Promise<T> {
+				return super.run(async () => {
+					held.resolve();
+					await release.promise;
+					return operation();
+				});
+			}
+		}
+		const context = f.context();
+		if (phase === "queued") context.queue = new HeldQueue();
+		let reads = 0;
+		const db = interceptD1(f.env.BICKR_D1, async sqls => {
+			reads += sqls.filter(sql => sql.includes("FROM maintenance_control")).length;
+			if (phase === "staging" && sqls.some(sql => sql.includes("SELECT read_only AS readOnly FROM forums_index"))) {
+				held.resolve();
+				await release.promise;
+			}
+		});
+		const pending = handleForumCoordinatorRequest(f.post(phase), { ...f.env, BICKR_D1: db }, context);
+		await held.promise;
+		const readsBeforeSwitch = reads;
+		await testEnv.BICKR_D1.prepare("UPDATE maintenance_control SET enabled = 1, activated_at = ? WHERE id = 1")
+			.bind("2026-12-01T00:00:00.000Z").run();
+		release.resolve();
+		const response = await pending;
+		expect(readsBeforeSwitch).toBe(phase === "queued" ? 0 : 1);
+		expect(reads).toBe(1);
+		const thread = await readThread(testEnv.BICKR_KV, f.thread.id);
+		if (phase === "queued") {
+			expect(response.status).toBe(503);
+			expect(await response.json()).toMatchObject({ error: "maintenance" });
+			expect(f.durable.values.size).toBe(0);
+			expect(thread.comments).toHaveLength(1);
+		} else {
+			// Maintenance drains work that was already running when the switch changed.
+			expect(response.status).toBe(201);
+			expect(thread.comments).toHaveLength(2);
+		}
+	});
+
 	it("retains a replacement receipt when an old expiry entry survives the cleanup budget", async () => {
 		const durable = memoryDurableStorage();
 		const oldTime = Date.now() - 31 * 24 * 60 * 60_000;
