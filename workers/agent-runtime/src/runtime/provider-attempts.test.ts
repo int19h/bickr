@@ -143,7 +143,7 @@ async function harness(send: (attempt: number) => Response | Promise<Response>) 
 	};
 }
 
-function admittedProviderVisit(h: Awaited<ReturnType<typeof harness>>) {
+function admittedProviderVisit(h: Awaited<ReturnType<typeof harness>>, providerSettings: AdmittedTick['providerSettings'] = { ...settings, usesCustomBaseUrl: true }) {
 	const bot: RuntimeBotDocument = {
 		text, instructionLocale: 'en', id: 'bot', type: 'bot', schemaVersion: 1, revision: 1,
 		createdAt: '2026-01-01', updatedAt: '2026-01-01', homeWorldId: 'world', homeWorldHandle: 'world',
@@ -170,7 +170,7 @@ function admittedProviderVisit(h: Awaited<ReturnType<typeof harness>>) {
 	});
 	const admitted: AdmittedTick = {
 		bot, runId: 'run', abortController: h.controller, mode: 'normal', setupMode: 'continuation',
-		providerSettings: { ...settings, usesCustomBaseUrl: true },
+		providerSettings,
 	};
 	return {
 		pending: runtime.runAdmittedTick('bot', 'manual', {}, admitted),
@@ -707,6 +707,65 @@ describe('watchdog with live dispatch progress', () => {
 			expect(visit.entries()).toContainEqual(expect.objectContaining({ kind: 'message', requestId: request.id }));
 			expect(visit.notices()).toEqual([expect.objectContaining({ kind: 'runtime_failure', message })]);
 			expect(h.dispatches).toHaveLength(1);
+		} finally { h.close(); }
+	});
+
+	it('shows the saved interrupted reply while the provider metadata lookup delays publication', async () => {
+		const outputAt = 100;
+		const h = await harness(() => heartbeatStream([[outputAt, {
+			id: 'gen-test', choices: [{ delta: { content: 'Partial reply.', reasoning: 'Reason.' } }],
+			usage: { prompt_tokens: 20, completion_tokens: 4, total_tokens: 24 },
+		}]]));
+		const providerFetch = globalThis.fetch;
+		const metadata = vi.fn(async () => {
+			await new Promise(resolve => setTimeout(resolve, 3_100));
+			return Response.json({ data: { provider_name: 'Baidu' } });
+		});
+		vi.stubGlobal('fetch', (input: RequestInfo | URL, init?: RequestInit) =>
+			init?.method === 'GET' ? metadata() : providerFetch(input, init));
+		try {
+			const visit = admittedProviderVisit(h, { ...settings, apiKey: 'fixture-key' });
+			await vi.advanceTimersByTimeAsync(outputAt + providerStreamOutputTimeoutMs + 1_500);
+			expect(metadata).toHaveBeenCalledOnce();
+			const request = visit.request();
+			const log = new AgentLogStore(h.runtime.state.storage);
+			expect(request.state).toBe('failed');
+			expect(log.responsePublication('run')).toMatchObject({ requestId: request.id, assistantSeq: null });
+			const entries = visit.entries();
+			expect(entries).toContainEqual(expect.objectContaining({
+				kind: 'live', requestId: request.id, response: expect.stringContaining('Partial reply.'),
+			}));
+			expect(entries).not.toContainEqual(expect.objectContaining({
+				kind: 'notice', notice: expect.objectContaining({ kind: 'request_failed', requestId: request.id }),
+			}));
+			await vi.advanceTimersByTimeAsync(1_600);
+			expect(await visit.pending).toMatchObject({ status: 'failed' });
+			expect(log.responsePublication('run')).toBeNull();
+			expect(visit.entries()).toContainEqual(expect.objectContaining({ kind: 'message', requestId: request.id }));
+		} finally { h.close(); }
+	});
+
+	it('reports the logged attempt total when the replay of a malformed reply times out', async () => {
+		const h = await harness(attempt => attempt === 1 ? streamReply({
+			choices: [{ delta: { tool_calls: [
+				{ index: 0, type: 'function', id: 'one', function: { name: 'vote', arguments: '{"votes":[' } },
+			] } }], usage: { prompt_tokens: 1100, completion_tokens: 10, total_tokens: 1110, cost: 0.01 },
+		}) : heartbeatStream());
+		try {
+			const visit = admittedProviderVisit(h);
+			await vi.advanceTimersByTimeAsync(providerStreamOutputTimeoutMs);
+			expect(await visit.pending).toMatchObject({ status: 'failed' });
+			expect(h.dispatches).toHaveLength(2);
+			expect(visit.executeTool).not.toHaveBeenCalled();
+			const request = visit.request();
+			expect(request.attempts.map(attempt => attempt.outcome?.kind)).toEqual(['dropped_invalid_output', 'interrupted']);
+			expect(request.attempts[0]?.usage).toMatchObject({ totalCost: 0.01 });
+			const notices = visit.notices();
+			expect(notices).toEqual([expect.objectContaining({ kind: 'runtime_failure', message: {
+				kind: 'provider_loop_request', attempts: request.attempts.length,
+				cause: { kind: 'provider_stream_idle_timeout', timeoutMs: providerStreamOutputTimeoutMs },
+			} })]);
+			expect(ownerFacingRuntimeErrorMessage(notices[0]?.message)).toContain('after 2 provider attempts');
 		} finally { h.close(); }
 	});
 

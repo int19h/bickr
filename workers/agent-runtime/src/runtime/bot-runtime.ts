@@ -5254,7 +5254,7 @@ export class BotRuntime {
 				if (error instanceof ProviderResponseInterruptedError) {
 					// Keep the terminal cause and attempt count without entering the retry policy.
 					const cause = error.originalError instanceof ProviderStreamIdleTimeoutError
-						? new ProviderLoopRequestError(error.originalError, body, attempt)
+						? new ProviderLoopRequestError(error.originalError, body, this.agentLogStore().attemptCount(requestId))
 						: error.originalError;
 					throw new ProviderResponseInterruptedError({ ...error.response, requestBody: body, inferenceAttribution, inferenceAttemptId: attemptId }, cause);
 				}
