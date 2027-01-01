@@ -541,9 +541,10 @@ describe("Provider requests", () => {
 			expect((searchToolResult.result as { posts: unknown[] }).posts).toHaveLength(1);
 			expect(searchToolResult.providerResult).toContain('did not fit in this result.');
 			expect(searchToolResult.providerResult).toContain('More posts may match. To see them, call this tool again with cursor ');
-			expect(tinyProviderBudgetRuntime.events.find((event) => event.seq === searchToolResult.displayEventSeq)?.payload).toMatchObject({
+			expect(tinyProviderBudgetRuntime.events.find((event) => event.seq === searchToolResult.displayEventSeq)?.payload).toEqual({
 				name: "search_threads",
-				result: searchToolResult.result,
+				result: { kind: "count", count: 1 },
+				displayContext: { worldHandle: bot.homeWorldHandle },
 			});
 
 			const readThreadResult = await executeTool(
