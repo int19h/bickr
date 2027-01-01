@@ -578,6 +578,25 @@ function toolResultSummary(
 ): ToolResultSummary {
 	const canonical = canonicalToolName(name);
 	const record = runtimeRecord(result);
+	// New events carry an audit. Only legacy results below describe a full page.
+	switch (record.kind) {
+		case "votes":
+			return voteToolResultSummary(canonical, args, record.votes, null, fallbackWorldHandle) ?? { title: "Votes recorded" };
+		case "reply_created": {
+			const item = openCommentItem(runtimeRecord(record.thread), stringValue(record.commentId), fallbackWorldHandle);
+			return resultWithDisplay("Reply created", stringValue(record.authoredBody) ?? "", item ? [{ key: item.key, label: item.label, href: item.href }] : []);
+		}
+		case "thread_created": return { title: "Thread created", body: stringValue(record.threadId) };
+		case "count": return { title: canonical, body: String(record.count) };
+		case "draw": return { title: "Random integers", body: formatPayload(record.numbers, 1_200) };
+		case "note_read": return { title: `Read note ${record.id}` };
+		case "note_written": return { title: `${record.outcome === "created" ? "Created" : "Updated"} note ${record.id}` };
+		case "note_deleted": return { title: `Deleted note ${record.id}` };
+		case "note_reset": return { title: `Reset note ${record.id}` };
+		case "batch": return { title: `Partial result for ${canonical}`, body: formatPayload(record.items, 1_200) };
+		case "not_attempted": return { title: `Skipped ${canonical}` };
+		case "completed_result_unavailable": return { title: `Completed ${canonical} without a receipt` };
+	}
 	if (record.kind === "outcome_unknown") {
 		return { title: `Outcome unknown: ${canonical}`, body: stringValue(record.message) ?? "Check the website before attempting the action again." };
 	}

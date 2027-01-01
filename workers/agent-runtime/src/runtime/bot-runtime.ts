@@ -34,6 +34,7 @@ import { RuntimeFollowerActivityDelivery } from './follower-activity-delivery';
 import type { FollowerActivitySelection, NotificationDeliveryCandidate } from '@bickr/shared/follower-activity';
 import { instructionLocalizationVersion, instructionLocalizationStateKey } from '@bickr/shared/instruction-localization-migration';
 import type { RuntimeLocalizationStatus } from './instruction-localization-sweep';
+import { settlementEvent } from './tool-events';
 import { interruptedToolSettlement, type MutationIdentity, type ToolDispatchStage } from './tool-dispatch';
 import { factoryPlanMigrationKey } from './notes';
 import { applyNoteNewlineMigration, inspectNoteNewlineMigration, reviewedNoteReplacements } from './note-newline-migration';
@@ -44,7 +45,7 @@ import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
 import { botServiceIssue, isCommittedBotServiceIssue, projectPublicBotServiceIssue } from '@bickr/shared/bot-service-issues';
 import { ToolCommittedOutcomeError } from '../errors';
 import { legacyReadContentFocus } from './tool-results';
-import { toolFailureGuidance, toolFailureGuidanceText, unknownToolOutcomeMessage } from './tool-recovery';
+import { toolFailureGuidance, toolFailureGuidanceText } from './tool-recovery';
 import { botText, botTextFor, type BotText } from '../localization';
 import { automaticInstructionLocale, isInstructionLocale, instructionContentLanguage, type InstructionLocale } from '@bickr/shared/instruction-language';
 import { contextBudgetDraft } from './context-budget-draft';
@@ -3615,7 +3616,7 @@ export class BotRuntime {
 			{ runId, message: { ...assistant, tool_calls: [recordedCall] }, origin: 'provider_response', status: 'interrupted', ...(pending.kind === 'provider_group' ? { options: { streamSeq: pending.requestEventSeq, requestId: pending.requestId } } : {}) },
 			{ runId, message: attachToolResultView({ role: 'tool', tool_call_id: pending.toolCall.id, content: JSON.stringify(outcome) }, settlementResultView(settlement.outcome === 'unknown' ? 'outcome_unknown' : settlement.outcome, settlement.outcome === 'not_dispatched' ? resultMessage('recovery.notDispatched') : settlement.outcome === 'interrupted' ? resultMessage('recovery.interrupted') : unknownOutcomeText(pending.toolCall.function.name), text)), origin: 'tool_failure', status: 'interrupted' },
 			assistantSeq,
-			() => { event = this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result', { name: pending.toolCall.function.name, args: pendingToolArgsForHistory(pending.toolCall.function.name, pending.args), mutationIdentity: pending.mutationIdentity, arguments: recordedCall.function.arguments, result: outcome, outcome: settlement.outcome }); },
+			() => { event = this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result', settlementEvent(pending.toolCall.function.name, settlement.outcome, pending)); },
 		);
 		if (event) this.broadcast(event);
 	}
@@ -3646,7 +3647,8 @@ export class BotRuntime {
 			for (let index = 0; index < calls.length; index++) {
 				const call = calls[index]!;
 				const settlement = settlements[index]!;
-				events.push(this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result', { name: call.function.name, args: active?.toolCall.id === call.id ? active.args : {}, ...(active?.toolCall.id === call.id ? { mutationIdentity: active.mutationIdentity } : {}), arguments: call.function.arguments, result: settlement.result, outcome: settlement.outcome }));
+				events.push(this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result',
+					settlementEvent(call.function.name, settlement.outcome, active?.toolCall.id === call.id ? active : undefined)));
 			}
 		});
 		for (const event of events) this.broadcast(event);
@@ -4807,8 +4809,7 @@ export class BotRuntime {
 				consecutiveToolFailures += 1;
 				this.appendEvent(runId, 'tool_result', {
 					name: toolCall.function.name || 'unknown_tool',
-					args: failure.args,
-					result: failure,
+					result: { ok: false, code: failure.code },
 					displayContext: { worldHandle: bot.homeWorldHandle },
 					error: true,
 					ownerDiagnostic: { cause: runtimeErrorCause(error), ...(error instanceof Error && error.cause !== undefined ? { underlyingCause: runtimeErrorCause(error.cause) } : {}) },
@@ -4844,7 +4845,7 @@ export class BotRuntime {
 					if (!pendingToolCallIds.has(remaining.id)) continue;
 					pendingToolCallIds.delete(remaining.id);
 					const outcome = { kind: 'not_attempted', message: bot.text.format('recovery.unknown.siblingNotAttempted') };
-					const event = this.appendEvent(runId, 'tool_result', { name: remaining.function.name, arguments: toolCallForHistory(remaining).function.arguments, result: outcome, outcome: 'not_started', unknownOutcomeCount });
+					const event = this.appendEvent(runId, 'tool_result', { ...settlementEvent(remaining.function.name, 'not_started'), unknownOutcomeCount });
 					appendAssistantToolResultPair(remaining, attachToolResultView({ role: 'tool', tool_call_id: remaining.id, content: JSON.stringify(outcome) }, settlementResultView('not_attempted', { kind: 'message', key: 'recovery.unknown.siblingNotAttempted', parameters: {} }, bot.text)), 'tool_failure', 'complete', { displayEventSeq: event.seq });
 					await this.dropGeneratedProviderToolCall(runId, requestEvent.seq, remaining, 'earlier_outcome_unknown');
 				}
@@ -4934,7 +4935,11 @@ export class BotRuntime {
 						const related = committed.some((item) => (item.kind === 'recorded' || item.kind === 'committed') && item.scope.related);
 						const unrelated = committed.some((item) => (item.kind === 'recorded' || item.kind === 'committed') && item.scope.unrelated);
 						pendingToolCallIds.delete(toolCall.id);
-						const event = this.appendEvent(runId, 'tool_result', { name: canonicalName, args: providerToolArgs(canonicalName, args), result: outcome, outcome: 'partial', ownerDiagnostic: { cause: runtimeErrorCause(error.cause) } });
+						const event = this.appendEvent(runId, 'tool_result', {
+							name: canonicalName, outcome: 'partial',
+							result: { kind: 'batch', items: error.items.map(({ kind, target }) => ({ kind, target })) },
+							ownerDiagnostic: { cause: runtimeErrorCause(error.cause) },
+						});
 						appendAssistantToolResultPair(toolCall, attachToolResultView({ role: 'tool', tool_call_id: toolCall.id, content: renderToolResultView(outcomeView, contextWithProducedReferences(context, [outcomeView])) }, outcomeView), 'tool_result', unknown ? 'interrupted' : 'complete', { displayEventSeq: event.seq });
 						const seenItems = error.items.flatMap((item) => item.kind === 'recorded' ? seenItemsFromToolResultEnvelope(item.envelope) : []);
 						await this.finishToolBookkeeping(bot, runId, { name: canonicalName, result: outcome, providerResult: outcome, envelope: { kind: 'batch_settled' }, displayEventSeq: event.seq,
@@ -4977,14 +4982,16 @@ export class BotRuntime {
 						continue;
 					}
 					if (error instanceof ToolCommittedOutcomeError) {
-						const outcome = { kind: 'completed_result_unavailable', message: bot.text.formatDescriptor(error.issue) };
 						const outcomeView = settlementResultView('completed_result_unavailable', resultDescriptor(error.issue), bot.text);
 						pendingToolCallIds.delete(toolCall.id);
 						consecutiveToolFailures = 0;
 						successfulToolCallsThisIteration += 1;
 						mutatingToolUsedThisIteration ||= mutableToolNames.has(canonicalName);
 						if (error.scope.related) spotlightMutationCount += 1;
-						this.appendEvent(runId, 'tool_result', { name: canonicalName, args: providerToolArgs(canonicalName, args), mutationIdentity: this.pendingMutationIdentity(runId, toolCall.id), result: outcome, outcome: 'committed', ownerDiagnostic: { message: error.message } });
+						this.appendEvent(runId, 'tool_result', {
+							...settlementEvent(canonicalName, 'committed', { args, mutationIdentity: this.pendingMutationIdentity(runId, toolCall.id) }),
+							ownerDiagnostic: { message: error.message },
+						});
 						appendAssistantToolResultPair(toolCall, attachToolResultView({ role: 'tool', tool_call_id: toolCall.id, content: renderToolResultView(outcomeView, contextWithProducedReferences(context, [outcomeView])) }, outcomeView), 'tool_result', 'complete');
 						if (runContext.spotlightId) {
 							await this.dropPendingGeneratedProviderToolCalls(runId, requestEvent.seq, response.toolCalls, pendingToolCallIds, 'committed_result_unavailable');
@@ -5000,10 +5007,9 @@ export class BotRuntime {
 					}
 					if (error instanceof ToolOutcomeUnknownError) {
 						spotlightOutcomeUncertain ||= error.scope.related;
-						const outcome = { kind: 'outcome_unknown', message: unknownToolOutcomeMessage(bot.text, canonicalName) };
 						const outcomeView = settlementResultView('outcome_unknown', unknownOutcomeText(canonicalName), bot.text);
 						pendingToolCallIds.delete(toolCall.id);
-						this.appendEvent(runId, 'tool_result', { name: canonicalName, args: providerToolArgs(canonicalName, args), mutationIdentity: this.pendingMutationIdentity(runId, toolCall.id), result: outcome, outcome: 'unknown' });
+						this.appendEvent(runId, 'tool_result', settlementEvent(canonicalName, 'unknown', { args, mutationIdentity: this.pendingMutationIdentity(runId, toolCall.id) }));
 						appendAssistantToolResultPair(toolCall, attachToolResultView({ role: 'tool', tool_call_id: toolCall.id, content: renderToolResultView(outcomeView, contextWithProducedReferences(context, [outcomeView])) }, outcomeView), 'tool_failure', 'interrupted');
 						if (await recoverUnknownOutcome(error) === 'pause') {
 							await this.appendSyntheticLimitLogOff(bot, runId, runContext, 'repeated_outcome_unknown');
@@ -5133,7 +5139,7 @@ export class BotRuntime {
 			const settlement = interruptedToolSettlement(settlementText, toolCall.function.name, active?.stage ?? 'prepared');
 			const content = JSON.stringify(settlement.result);
 			let event: BotRuntimeEvent | undefined;
-			const commit = () => { event = this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result', { name: toolCall.function.name, ...(active ? { args: pendingToolArgsForHistory(toolCall.function.name, active.args), mutationIdentity: active.mutationIdentity } : {}), arguments: toolCallForHistory(toolCall).function.arguments, result: settlement.result, outcome: settlement.outcome }); };
+			const commit = () => { event = this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result', settlementEvent(toolCall.function.name, settlement.outcome, active)); };
 			const toolMessage: ChatMessage = {
 				role: 'tool',
 				tool_call_id: toolCall.id,

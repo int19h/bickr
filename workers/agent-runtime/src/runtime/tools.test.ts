@@ -1,4 +1,5 @@
 import { activeBotIndexChainRows, isBotIndexChainQuery } from '@bickr/shared/bot-index-chain.test-support';
+import { toolEventResult, settlementEvent } from './tool-events';
 import { ResultContextScope } from './result-context-scope';
 import { testViewRenderContext } from './result-render-context.test-support';
 import { buildToolResultView, renderToolResultView } from './tool-result-views';
@@ -245,9 +246,7 @@ describe("draw_random_integers execution", () => {
 		});
 		expect(recorder.events[1]?.payload).toMatchObject({
 			name: "draw_random_integers",
-			args: { ranges: [{ min: 1, max: 6 }, { min: 0, max: 1 }] },
-			result: numbers,
-			envelope: { kind: "random_integers_drawn" },
+			result: { kind: "draw", numbers },
 		});
 	});
 
@@ -619,7 +618,42 @@ describe("duplicate reply detection across retained tool results", () => {
 		};
 	}
 
-	/** A row as the reply tool records it today: authored args plus the typed envelope. */
+	it.each(['reply_to_comment', 'make_additional_reply_to_the_same_comment'])('keeps the exact duplicate guard for %s without storing a thread', name => {
+		const parent = comment('com_parent', '😀'.repeat(500), 'bot_other');
+		const reply = comment('com_reply', 'Hello u/alice', selfBotId, parent.id);
+		const source = { ...thread(parent, reply, comment('com_extra', 'Unrelated', selfBotId)), internal: 'private' };
+		const audit = toolEventResult({ kind: 'comment_created', thread: source, comment: reply },
+			{ body: en('  Hello @alice  '), unexpected: 'private' });
+		expect(audit).toEqual({
+			kind: 'reply_created', commentId: reply.id, authorBotId: selfBotId, authoredBody: 'Hello @alice',
+			thread: { id: source.id, worldHandle: 'primary', forumHandle: 'general',
+				comments: [{ id: parent.id, body: '😀'.repeat(118) + '...' }] },
+		});
+		const rows = [toolResultRow({ name, result: audit })];
+		expect(duplicateReplyError(() => assertNoDuplicateReplyInToolResultRows(rows, selfBotId, 'Hello @alice ')).duplicate)
+			.toEqual({ seq: 41, threadId: source.id, commentId: reply.id, urlPath: '/w/primary/f/general/t/thr_mentions/c/com_reply' });
+		expect(() => assertNoDuplicateReplyInToolResultRows(rows, selfBotId, 'Hello u/alice')).not.toThrow();
+		expect(() => assertNoDuplicateReplyInToolResultRows(rows, 'bot_other', 'Hello @alice')).not.toThrow();
+	});
+
+	it('projects an old pending reply into a recovery identity without copying its arguments', () => {
+		const args = { commentRef: 'c/cmt_target', body: en('  Authored  '), extra: 'private' };
+		expect(settlementEvent('reply_to_comment', 'unknown', { args })).toEqual({
+			name: 'reply_to_comment', outcome: 'unknown', result: { kind: 'outcome_unknown' },
+			mutationIdentity: { kind: 'reply', commentId: 'cmt_target', body: 'Authored' },
+		});
+		expect(settlementEvent('reply_to_comment', 'not_dispatched', { args })).toEqual({
+			name: 'reply_to_comment', outcome: 'not_dispatched', result: { ok: false, code: 'not_dispatched' },
+		});
+	});
+
+	it('keeps note contents, extra fields and opaque results out of the event', () => {
+		const note = { kind: 'note_read' as const, id: 'plan', content: 'private', links: [], extra: 'private' };
+		expect(toolEventResult(note, {})).toEqual({ kind: 'note_read', id: 'plan' });
+		expect(toolEventResult({ kind: 'opaque', value: note }, {})).toEqual({ kind: 'unavailable' });
+	});
+
+	/** Legacy row with authored args and the typed envelope. */
 	function replyRow(authoredBody: string, storedBody: string): RuntimeRow {
 		const root = comment("com_root", "Who is around?", "bot_alice");
 		const reply = comment("com_reply", storedBody, selfBotId, root.id);
@@ -861,7 +895,9 @@ describe('search_threads, search_threads_semantic, and view_activity (T9, E4, A2
 			expect(hits[0]).not.toHaveProperty('unexpectedSecretColumn');
 
 			const toolResultEvent = recorder.events.find((event) => event.type === 'tool_result');
-			const semantic = (toolResultEvent?.payload as { envelope?: ToolResultEnvelope } | undefined)?.envelope;
+			expect(toolResultEvent?.payload).not.toHaveProperty('envelope');
+			expect(toolResultEvent?.payload).toMatchObject({ result: { kind: 'count', count: hits.length } });
+			const semantic = executed.envelope;
 			expect(semantic?.kind).toBe('posts_searched');
 			if (semantic?.kind === 'posts_searched') {
 				expect(semantic.items).toEqual(
@@ -1015,14 +1051,16 @@ describe('search_threads, search_threads_semantic, and view_activity (T9, E4, A2
 			{ mode: 'normal', setupMode: 'new_iteration', signal: new AbortController().signal },
 		);
 
-		// Raw result and stored event envelope omit kind and hasMore, and include nextCursor/searchedBackTo
+		// Raw result and live envelope omit kind and hasMore, and include nextCursor/searchedBackTo
 		const rawFeed = executed.result as Record<string, unknown>;
 		expect(Object.keys(rawFeed).sort()).toEqual(['activities', 'bot', 'nextCursor', 'searchedBackTo']);
 		expect(rawFeed).not.toHaveProperty('kind');
 		expect(rawFeed).not.toHaveProperty('hasMore');
 
 		const toolResultEvent = recorder.events.find((event) => event.type === 'tool_result');
-		const semantic = (toolResultEvent?.payload as { envelope?: ToolResultEnvelope } | undefined)?.envelope;
+		expect(toolResultEvent?.payload).not.toHaveProperty('envelope');
+		expect(toolResultEvent?.payload).toMatchObject({ result: { kind: 'count', count: (rawFeed.activities as unknown[]).length } });
+		const semantic = executed.envelope;
 		expect(semantic?.kind).toBe('activity_viewed');
 		if (semantic?.kind === 'activity_viewed') {
 			expect(Object.keys(semantic.feed).sort()).toEqual(['activities', 'bot', 'nextCursor', 'searchedBackTo']);

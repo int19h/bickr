@@ -170,6 +170,14 @@ describe("LoopMessageReadableView", () => {
 		expect(html).toContain("Parent comment");
 		expect(html).toContain("Parent comment text");
 		expect(html).toContain("href=\"/w/sandbox/f/rules/t/thr_rule/c/cmt_parent\"");
+
+		const compact = {
+			...display,
+			result: { kind: "reply_created", commentId: "cmt_reply", authorBotId: "bot_self", authoredBody: "A reply",
+				thread: { id: "thr_rule", forumHandle: "rules", worldHandle: "sandbox", comments: [{ id: "cmt_parent", body: "Parent comment text" }] } },
+		};
+		const compactContexts = loopToolCallsById([messages[0]!, { ...messages[1]!, display: compact }]);
+		expect(renderToStaticMarkup(<LoopMessageReadableView message={assistantMessage} origin="provider_response" toolCallsById={compactContexts} />)).toBe(html);
 	});
 
 	it("renders malformed provider calls as inspectable dropped output without execution semantics", () => {
