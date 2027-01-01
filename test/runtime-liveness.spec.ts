@@ -17,7 +17,7 @@ import { PersistentCompactionReductionFailureError, ProviderCompactionOutputLimi
 import { handleAgentRuntimeRequest } from '../workers/agent-runtime/src/routes';
 import { recordD1Calls } from './helpers/d1-call-boundary';
 import { d1OverloadMessage } from './helpers/visit-recorder';
-import { withD1OverloadBoundary } from '@bickr/shared/d1-boundary';
+import { d1OverloadReadRetry, withD1OverloadBoundary } from '@bickr/shared/d1-boundary';
 import { authCookie, createBotForTest, seedWorld, testEnv } from './helpers/index-harness';
 
 const namespace = (env as unknown as { BOT_RUNTIME: DurableObjectNamespace }).BOT_RUNTIME;
@@ -436,10 +436,12 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 				usage: { promptTokens: 30_000, completionTokens: 900, totalTokens: 30_900, cachedTokens: 0, reasoningTokens: 100, cost: 0.2, raw: { total_tokens: 30_900, cost: 0.2 } },
 			});
 			const original = runtime.env;
-			let checkFailed = false;
+			// Exhaust one logical check, then let the separate check before
+			// finalization succeed.
+			let refusals = 1 + d1OverloadReadRetry.retries;
 			const { binding } = recordD1Calls(original.BICKR_D1, async ({ queries }) => {
-				if (!summarize.mock.calls.length || !queries[0]?.sql.includes('SELECT 1 AS owned FROM bot_runtime_index')) return;
-				checkFailed = true;
+				if (!refusals || !summarize.mock.calls.length || !queries[0]?.sql.includes('SELECT 1 AS owned FROM bot_runtime_index')) return;
+				refusals -= 1;
 				throw new Error(d1OverloadMessage);
 			});
 			const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -450,7 +452,7 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 					providerSettings: { text, apiKey: 'fixture', baseUrl: 'https://provider.test/v1', model: 'fixture', toolCalls: 'at_will', temperature: 0.2 },
 					runId, abortController: runtime.activeAbortController!, mode: 'normal', setupMode: 'continuation',
 				})).toEqual({ runId, status: 'completed' });
-				expect(checkFailed).toBe(true);
+				expect(refusals).toBe(0);
 				expect(summarize).toHaveBeenCalledOnce();
 				expect(warn.mock.calls.filter(([label]) => label === 'visit-end compaction failed')).toEqual([
 					['visit-end compaction failed', { runId, cause: { kind: 'service_busy' } }],
