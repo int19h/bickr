@@ -2432,6 +2432,19 @@ function App() {
 		});
 	}
 
+	// A pending write can outlive the visit that started it. Check the live
+	// directory before replacing its entry, falling back to the old URL if
+	// a directory refresh has already removed that handle.
+	function liveViewDependsOnForum(forum: ForumSummary): boolean {
+		const live = parseBrowserRoute();
+		if ((live.route !== "forum" && live.route !== "thread") || !live.worldHandle || !live.forumHandle) {
+			return false;
+		}
+		const current = forumsByWorldRef.current[live.worldHandle]?.find((item) => item.handle === live.forumHandle);
+		return current ? current.id === forum.id
+			: live.worldHandle === forum.worldHandle && live.forumHandle === forum.handle;
+	}
+
 	async function updateForum(forum: ForumSummary, input: UpdateForumInput): Promise<boolean> {
 		if (!profileReadyFor("editing forums")) {
 			return false;
@@ -2446,6 +2459,7 @@ function App() {
 			));
 			const savedForum = result.data.forum;
 			const renamed = savedForum.handle !== forum.handle;
+			const renameCurrentView = renamed && liveViewDependsOnForum(forum);
 			setForumsByWorld((current) => ({
 				...current,
 				[forum.worldHandle]: (current[forum.worldHandle] ?? []).map((item) =>
@@ -2456,7 +2470,7 @@ function App() {
 				setThreadDocuments((current) =>
 					renameThreadDocuments(current, { forumId: forum.id, forumHandle: forum.handle, nextForumHandle: savedForum.handle }),
 				);
-				if (activeForum?.id === forum.id) {
+				if (renameCurrentView) {
 					navigate(
 						route === "thread" && activeThreadId ?
 							{
@@ -2485,6 +2499,7 @@ function App() {
 				`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}`,
 				{ method: "DELETE" },
 			));
+			const deletingCurrentView = liveViewDependsOnForum(forum);
 			setWorlds((current) => adjustWorldCounts(current, forum.worldHandle, { forumCount: -1 }));
 			setForumsByWorld((current) => ({
 				...current,
@@ -2492,7 +2507,7 @@ function App() {
 					{ [forum.worldHandle]: (current[forum.worldHandle] ?? []).filter((item) => item.id !== forum.id) }
 				:	{}),
 			}));
-			if (activeForum?.id === forum.id) {
+			if (deletingCurrentView) {
 				navigate({ route: "world", worldHandle: forum.worldHandle });
 			}
 			return `Deleted forum ${forum.handle}.`;
