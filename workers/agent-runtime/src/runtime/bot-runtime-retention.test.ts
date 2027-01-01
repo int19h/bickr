@@ -112,8 +112,8 @@ describe('BotRuntime storage retention', () => {
 		construct();
 		insertMessage(1, { createdAt: daysAgo(1) });
 		database.exec(`
-			DROP INDEX IF EXISTS message_position;
-			DROP INDEX IF EXISTS log_base;
+			DROP INDEX IF EXISTS loop_messages_position;
+			DROP INDEX IF EXISTS loop_message_logs_base;
 			CREATE INDEX IF NOT EXISTS loop_messages_agent_request ON loop_messages(request_id, seq);
 			CREATE INDEX IF NOT EXISTS provider_usage_model_context ON provider_usage(model, context_window_tokens, created_at);
 			INSERT INTO loop_message_logs (message_seq, kind, encoding, text_length, chunk_count, created_at)
@@ -122,8 +122,8 @@ describe('BotRuntime storage retention', () => {
 
 		construct();
 
-		expect(indexNames('loop_messages')).toContain('message_position');
-		expect(indexNames('loop_message_logs')).toContain('log_base');
+		expect(indexNames('loop_messages')).toContain('loop_messages_position');
+		expect(indexNames('loop_message_logs')).toContain('loop_message_logs_base');
 		expect(indexNames('loop_messages')).not.toContain('loop_messages_agent_request');
 		expect(indexNames('provider_usage')).not.toContain('provider_usage_model_context');
 		expect(rows('SELECT position FROM loop_messages')).toEqual([{ position: 1 }]);
@@ -356,8 +356,8 @@ describe('BotRuntime storage retention', () => {
 		// indexes — has to come back for this instance to keep working.
 		expect(columnNames('loop_messages')).toContain('ledger_pruned_at');
 		expect(indexNames('loop_messages')).toContain('loop_messages_retention');
-		expect(indexNames('loop_messages')).toContain('message_position');
-		expect(indexNames('loop_message_logs')).toContain('log_base');
+		expect(indexNames('loop_messages')).toContain('loop_messages_position');
+		expect(indexNames('loop_message_logs')).toContain('loop_message_logs_base');
 		expect(indexNames('loop_messages')).not.toContain('loop_messages_agent_request');
 		expect(indexNames('provider_usage')).not.toContain('provider_usage_model_context');
 		expect(indexNames('injections')).toContain('injections_spotlight');

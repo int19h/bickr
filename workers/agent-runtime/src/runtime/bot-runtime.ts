@@ -1933,7 +1933,7 @@ CREATE TABLE IF NOT EXISTS loop_messages (
 );
 CREATE INDEX IF NOT EXISTS loop_messages_active ON loop_messages (compacted_by, position, seq);
 -- Appends find the maximum position across active, archived, and deleted messages.
-CREATE INDEX IF NOT EXISTS message_position ON loop_messages (position);
+CREATE INDEX IF NOT EXISTS loop_messages_position ON loop_messages (position);
 CREATE INDEX IF NOT EXISTS loop_messages_run ON loop_messages (run_id, seq);
 -- Owner-visible non-history diagnostics are physically capped by RuntimeMessageStore at append time.
 CREATE INDEX IF NOT EXISTS loop_messages_diagnostic_retention ON loop_messages (origin, seq DESC);
@@ -1952,7 +1952,7 @@ CREATE TABLE IF NOT EXISTS loop_message_logs (
 CREATE INDEX IF NOT EXISTS loop_message_logs_message ON loop_message_logs (message_seq, id);
 CREATE INDEX IF NOT EXISTS loop_message_logs_kind ON loop_message_logs (kind, id);
 -- Deleting a delta base needs only the logs that reference it.
-CREATE INDEX IF NOT EXISTS log_base ON loop_message_logs (base_log_id) WHERE base_log_id IS NOT NULL;
+CREATE INDEX IF NOT EXISTS loop_message_logs_base ON loop_message_logs (base_log_id) WHERE base_log_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS loop_message_log_chunks (
 	log_id INTEGER NOT NULL,
 	chunk_index INTEGER NOT NULL,
