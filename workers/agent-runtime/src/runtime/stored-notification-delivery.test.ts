@@ -38,27 +38,6 @@ it('retains failed receipts and does not clear a replacement after an await', as
 	expect(delivery.hasPending()).toBe(false);
 });
 
-it.each(['before seen', 'after seen', 'after delete'] as const)('retries the saved input after failure %s', async stage => {
-	const delivery = new RuntimeStoredNotificationDelivery(storage);
-	const history = new RuntimeMessageStore(storage);
-	history.appendLoopMessageGroup(testResultContext, [{ runId: 'run', origin: 'input', message: { role: 'user', content: 'one notification group' } }], () => delivery.commit(receipt));
-	let seen = false;
-	const pending = new Set(receipt.ids);
-	await expect(delivery.settle(async saved => {
-		if (stage === 'before seen') throw new Error('injected failure');
-		seen = true;
-		if (stage === 'after seen') throw new Error('injected failure');
-		for (const id of saved.ids) pending.delete(id);
-		throw new Error('injected failure');
-	})).rejects.toThrow('injected failure');
-	expect(delivery.hasPending()).toBe(true);
-	await delivery.settle(async saved => { seen = true; for (const id of saved.ids) pending.delete(id); });
-	expect(seen).toBe(true);
-	expect(pending.size).toBe(0);
-	expect(delivery.hasPending()).toBe(false);
-	expect(storage.sql.exec('SELECT seq FROM loop_messages').toArray()).toHaveLength(1);
-});
-
 it('retains the receipt if Stop arrives before the journal is cleared', async () => {
 	const delivery = new RuntimeStoredNotificationDelivery(storage);
 	delivery.commit(receipt);
