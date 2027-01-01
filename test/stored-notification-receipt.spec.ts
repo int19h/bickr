@@ -92,6 +92,8 @@ it.each(['before seen', 'after seen'] as const)('recovers grouped notification I
 	await runInDurableObject(namespace.get(namespace.idFromName(botId)), async (_instance, state) => {
 		const views = state.storage.sql.exec<{ tool_result_view_json: string | null }>('SELECT tool_result_view_json FROM loop_messages').toArray();
 		for (const id of ids) expect(views.filter(view => view.tool_result_view_json?.includes(id))).toHaveLength(1);
+		const groups = views.flatMap(view => view.tool_result_view_json ? ((JSON.parse(view.tool_result_view_json) as { events?: { ids?: string[] }[] }).events ?? []) : []);
+		expect(groups.filter(group => ids.every(id => group.ids?.includes(id)))).toHaveLength(1);
 	});
 });
 
