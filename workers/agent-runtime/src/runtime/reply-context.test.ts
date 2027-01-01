@@ -450,7 +450,7 @@ describe('comment reads with reply context', () => {
 		}
 	});
 
-	it('retains the submitted query in existing search history and events', async () => {
+	it('retains the submitted query in history and the call event only', async () => {
 		const storage = createRuntimeTestStorage();
 		try {
 			const events = new RuntimeEventsStore(storage);
@@ -466,7 +466,10 @@ describe('comment reads with reply context', () => {
 			await runtime.executeTool(bot, 'size', name, parseToolArgs(call), { mode: 'normal', setupMode: 'new_iteration', signal: new AbortController().signal });
 			expect(vectorSearchBots).toHaveBeenCalledWith(bot.homeWorldId, args.query, args.limit);
 			expect(JSON.parse(toolCallForHistory(call).function.arguments)).toEqual(args);
-			for (const event of events.eventsAfter(0)) expect(event.payload).toMatchObject({ name, args });
+			const [request, response] = events.eventsAfter(0);
+			expect(request).toMatchObject({ type: 'tool_call', payload: { name, args } });
+			expect(response).toMatchObject({ type: 'tool_result', payload: { name, result: { kind: 'count', count: 0 } } });
+			expect(response?.payload).not.toHaveProperty('args');
 		} finally { storage.database.close(); }
 	});
 

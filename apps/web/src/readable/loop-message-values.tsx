@@ -4,10 +4,10 @@ import type { BotLoopMessage } from "@bickr/shared/model";
 import { useContext, type ReactNode } from "react";
 import { ContentReference, Reference, ReferenceDataContext } from "../components/content";
 import { SpaLink } from "../components/navigation";
-import { normalizeReadableText } from "../reasoning-formatting";
-import { graphemePrefixWithinCodeUnits } from "../graphemes";
 import type { ParsedRoute } from "../routes";
 import type { LoopToolCall, LoopToolCallContext } from "./loop-message-readable";
+
+export { trimReadableSnippet } from "@bickr/shared/reasoning-formatting";
 
 export type JsonRecord = Record<string, unknown>;
 
@@ -18,11 +18,6 @@ export function ReadableQuote({ label, text, worldHandle }: { label?: string; te
 			<LoopMarkdown text={text} worldHandle={worldHandle} />
 		</blockquote>
 	);
-}
-
-export function trimReadableSnippet(text: string): string {
-	const collapsed = normalizeReadableText(text).trim().replace(/\s+/g, " ");
-	return collapsed.length > 240 ? `${graphemePrefixWithinCodeUnits(collapsed, 237).trimEnd()}...` : collapsed;
 }
 
 export function ProfileReference({

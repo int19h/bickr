@@ -186,7 +186,7 @@ describe('D1 overload during a visit', () => {
 		const results = outcome.events.filter(event => event.type === 'tool_result');
 		expect(failedToolResults(outcome)).toHaveLength(5);
 		// The successful read, after the five failures, with no failure count.
-		expect(results[5]?.payload).toMatchObject({ name: 'read_thread_by_id', args: { threadRef: `t/${fixture.thread.id}` } });
+		expect(results[5]?.payload).toMatchObject({ name: 'read_thread_by_id', result: { kind: 'read_audit', threadRef: `t/${fixture.thread.id}` } });
 		expect(results[5]?.payload.error).toBeUndefined();
 		expect(results[5]?.payload.consecutiveFailures).toBeUndefined();
 		// The refused read is interrupted, not a failed call.

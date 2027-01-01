@@ -11,13 +11,4 @@ export function firstGraphemes(text: string, count: number): string {
 	return result;
 }
 
-export function graphemePrefixWithinCodeUnits(text: string, limit: number): string {
-	let result = "";
-	let length = 0;
-	for (const { segment } of segmenter.segment(text)) {
-		if (length + segment.length > limit) break;
-		result += segment;
-		length += segment.length;
-	}
-	return result;
-}
+export { graphemePrefixWithinCodeUnits } from "@bickr/shared/reasoning-formatting";
