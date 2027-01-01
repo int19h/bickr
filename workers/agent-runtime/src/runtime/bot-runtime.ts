@@ -31,6 +31,7 @@ import { resultContentIdentities, resultForumIds } from './result-handles';
 import { formatParticipantTime } from "@bickr/shared/participant-time";
 import { participantTimeSettingsOf } from "@bickr/shared/participant-time-migration";
 import { RuntimeFollowerActivityDelivery } from './follower-activity-delivery';
+import { RuntimeStoredNotificationDelivery } from './stored-notification-delivery';
 import type { FollowerActivitySelection, NotificationDeliveryCandidate } from '@bickr/shared/follower-activity';
 import { instructionLocalizationVersion, instructionLocalizationStateKey } from '@bickr/shared/instruction-localization-migration';
 import type { RuntimeLocalizationStatus } from './instruction-localization-sweep';
@@ -126,7 +127,7 @@ import {
 	botProfileRelationshipSummaries,
 	botPublicProfilesByHandles,
 	buildNotificationForumContext,
-	deleteDeliveredNotifications,
+	deleteDeliveredNotificationIds,
 	listHotThreads,
 	listPendingNotifications,
 	preparePendingNotificationDelivery,
@@ -3337,6 +3338,14 @@ export class BotRuntime {
 					cleanupAllowed = true;
 				}
 				const followerDelivery = this.followerActivityDelivery();
+				const storedDelivery = this.storedNotificationDelivery();
+				let storedReceiptsSettled = true;
+				try { await this.settleStoredNotificationDelivery(storedDelivery, abortController.signal, db, kv); }
+				catch (error) {
+					storedReceiptsSettled = false;
+					console.error(JSON.stringify({ event: 'stored_notification_ack_failed', botId: bot.id, error: String(error) }));
+				}
+				this.throwIfStopped(runId, abortController.signal);
 				let followerReceiptsSettled = true;
 				// A receipt that maintenance held stays saved, and this visit then
 				// builds its input without new follower activity.
@@ -3347,7 +3356,7 @@ export class BotRuntime {
 				}
 				let preparedDelivery: { candidates: NotificationDeliveryCandidate[]; followers: FollowerActivitySelection } | undefined;
 				const notifications =
-					setupMode !== 'new_iteration'
+					setupMode !== 'new_iteration' || !storedReceiptsSettled
 						? []
 						: await (async () => {
 								await ensureBootstrapNotification(kv, db, bot);
@@ -3388,22 +3397,11 @@ export class BotRuntime {
 					runContext.spotlightActionScope = spotlightActionScopeFromContexts(input.spotlightContexts);
 				}
 				const inputEvent = this.appendEvent(runId, 'input', loopInputAudit(input));
-				const { deliveredNotificationIds } = await this.buildMessages(bot, input, runId, inputEvent, { setupMode, pendingInjections, preparedDelivery });
+				await this.buildMessages(bot, input, runId, inputEvent, { setupMode, pendingInjections, preparedDelivery, notifications, notificationSeenItemsById: builtInput.notificationSeenItemsById, signal: abortController.signal });
 				if (setupMode === 'new_iteration') {
-					const deliveredSeenItems = uniqueSeenContentItems(
-						[...deliveredNotificationIds].flatMap((id) => builtInput.notificationSeenItemsById[id] ?? []),
-					);
-					await markBotSeenContent(db, bot.id, deliveredSeenItems, 'notification', runId, new Date().toISOString(), abortController.signal);
+					try { await this.settleStoredNotificationDelivery(storedDelivery, abortController.signal, db, kv); }
+					catch (error) { console.error(JSON.stringify({ event: 'stored_notification_ack_failed', botId: bot.id, error: String(error) })); }
 					this.throwIfStopped(runId, abortController.signal);
-					// Delivery is destructive: what the visit was handed is deleted from
-					// both stores, so the next visit sees only what is new.
-					await deleteDeliveredNotifications(
-						kv,
-						db,
-						preparedDelivery
-							? preparedDelivery.candidates.filter(candidate => candidate.kind === 'stored' && deliveredNotificationIds.has(candidate.document.id)).map(candidate => candidate.document)
-							: notifications.filter(notification => deliveredNotificationIds.has(notification.id)),
-					);
 					try { await followerDelivery.acknowledge(db, abortController.signal); }
 					catch (error) { console.error(JSON.stringify({ event: 'follower_activity_ack_failed', botId: bot.id, error: String(error) })); }
 				}
@@ -3494,6 +3492,12 @@ export class BotRuntime {
 				this.activeRunId = null;
 			}
 			if (retryFollowerReceipt) {
+				try { await idempotentCleanup('Stored notification acknowledgement', signal => this.settleStoredNotificationDelivery(
+					this.storedNotificationDelivery(), signal,
+					guardRuntimeD1(this.env.BICKR_D1, () => this.requireLiveCleanup(signal), signal),
+					guardRuntimeKV(this.env.BICKR_KV, () => this.requireLiveCleanup(signal)),
+				)); }
+				catch (error) { console.error(JSON.stringify({ event: 'stored_notification_ack_failed', botId: bot.id, error: String(error) })); }
 				// The acknowledgement only raises each follow's delivered sequence
 				// (`WHERE activity_delivered_sequence < ?`), so a repeat is a no-op.
 				try { await idempotentCleanup('Follower activity acknowledgement', signal => this.followerActivityDelivery().acknowledge(this.env.BICKR_D1, signal)); }
@@ -7452,7 +7456,7 @@ export class BotRuntime {
 		input: LoopInput,
 		runId: string,
 		inputEvent: Pick<BotRuntimeEvent, 'seq' | 'createdAt'>,
-		options: { setupMode?: LoopSetupMode; pendingInjections?: readonly PendingInjection[]; preparedDelivery?: { candidates: NotificationDeliveryCandidate[]; followers: FollowerActivitySelection } } = {},
+		options: { setupMode?: LoopSetupMode; pendingInjections?: readonly PendingInjection[]; preparedDelivery?: { candidates: NotificationDeliveryCandidate[]; followers: FollowerActivitySelection }; notifications?: NotificationDocument[]; notificationSeenItemsById?: Record<string, SeenContentItem[]>; signal?: AbortSignal } = {},
 	): Promise<{ deliveredNotificationIds: Set<string> }> {
 		const setupMode = options.setupMode ?? 'new_iteration';
 		const prepared: LoopMessageGroupEntry[] = [];
@@ -7494,6 +7498,7 @@ export class BotRuntime {
 		const pendingInjections = options.pendingInjections ?? [];
 		const views = prepared.flatMap(entry => { const view = toolResultViewForMessage(entry.message); return view ? [view] : []; });
 		const context = contextWithProducedReferences(await buildResultRenderContext(this.runDataBindings().BICKR_D1, bot, resultViewsFromRows(this.activeLoopMessageRows())), views);
+		if (options.signal) this.throwIfStopped(runId, options.signal);
 		this.appendLoopMessageGroup(context, prepared, () => {
 			new RuntimeInjectionStore(this.state.storage).acknowledge(pendingInjections);
 			// The read ends the Spotlight obligation, in the same transaction.
@@ -7501,6 +7506,12 @@ export class BotRuntime {
 			// The earlier input event is an audit record, not a commit proof. Save
 			// this marker with history so a failed setup remains a new iteration.
 			new RuntimeInputHistory(this.state.storage).commit(inputEvent.seq);
+			const stored = options.preparedDelivery
+				? options.preparedDelivery.candidates.filter(candidate => candidate.kind === 'stored').map(candidate => candidate.document)
+				: options.notifications ?? [];
+			const ids = [...new Set(stored.filter(notification => deliveredNotificationIds.has(notification.id)).map(notification => notification.id))];
+			this.storedNotificationDelivery().commit({ version: 1, botId: bot.id, runId, seenAt: new Date().toISOString(), ids,
+				seenItems: uniqueSeenContentItems(ids.flatMap(id => options.notificationSeenItemsById?.[id] ?? [])) });
 			if (options.preparedDelivery) this.followerActivityDelivery().commit(
 				options.preparedDelivery.followers, options.preparedDelivery.candidates, deliveredNotificationIds,
 			);
@@ -9497,6 +9508,18 @@ export class BotRuntime {
 		return new RuntimeFollowerActivityDelivery(this.state.storage, () => !this.runtimeStorageClearedAt);
 	}
 
+	private storedNotificationDelivery(): RuntimeStoredNotificationDelivery {
+		return new RuntimeStoredNotificationDelivery(this.state.storage, () => !this.runtimeStorageClearedAt);
+	}
+
+	private async settleStoredNotificationDelivery(delivery: RuntimeStoredNotificationDelivery, signal?: AbortSignal, db: D1DatabaseLike = this.env.BICKR_D1, kv: KVNamespaceLike = this.env.BICKR_KV): Promise<void> {
+		await delivery.settle(async (receipt, activeSignal) => {
+			await markBotSeenContent(db, receipt.botId, receipt.seenItems, 'notification', receipt.runId, receipt.seenAt, activeSignal, true);
+			activeSignal?.throwIfAborted();
+			await deleteDeliveredNotificationIds(kv, db, receipt.botId, receipt.ids);
+		}, signal);
+	}
+
 	private async clearHistory(
 		botId: string,
 	): Promise<{ events: number; injections: number; runtimeState: number; submissions: number; messages: number; logs: number }> {
@@ -9892,6 +9915,7 @@ export async function buildRuntimeLoopInput(
 			notificationSeenItems.set(`${sourceSeenItem.type}:${sourceSeenItem.id}`, sourceSeenItem);
 		}
 		const event = storedNotificationEvent(notification.event) ?? legacyNotificationEvent(notification, forumContext);
+		if (event.id !== notification.id) throw new Error('Notification event ID does not match its document ID.');
 		if (providerNotificationEventVisibleForBot(event, botId)) {
 			messages.push(event);
 			notificationSeenItemsById[event.id] = [...notificationSeenItems.values()];

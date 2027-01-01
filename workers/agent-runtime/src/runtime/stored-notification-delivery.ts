@@ -15,10 +15,15 @@ export type StoredNotificationReceipt = {
 };
 
 export class RuntimeStoredNotificationDelivery {
+	private readonly storage: Pick<RuntimeStorage, 'sql'>;
+	private readonly isStorageAvailable: () => boolean;
 	constructor(
-		private readonly storage: Pick<RuntimeStorage, 'sql'>,
-		private readonly isStorageAvailable: () => boolean = () => true,
-	) {}
+		storage: Pick<RuntimeStorage, 'sql'>,
+		isStorageAvailable: () => boolean = () => true,
+	) {
+		this.storage = storage;
+		this.isStorageAvailable = isStorageAvailable;
+	}
 
 	private value(): string | undefined {
 		return this.storage.sql.exec<{ value_json: string }>('SELECT value_json FROM runtime_state WHERE key = ?', journalKey).toArray()[0]?.value_json;
