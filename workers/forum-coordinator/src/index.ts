@@ -223,9 +223,6 @@ export class WorldCoordinator {
 	}
 
 	async alarm(alarmInfo?: AlarmInvocationInfo): Promise<void> {
-		if (await deferAlarmDuringMaintenance(this.env.BICKR_D1, this.state.storage)) {
-			return;
-		}
 		await runCoordinatorAlarm(this.env, {
 			objectId: this.state.id.toString(),
 			queue: this.queue,
@@ -260,9 +257,6 @@ export class ForumCoordinator {
 	}
 
 	async alarm(alarmInfo?: AlarmInvocationInfo): Promise<void> {
-		if (await deferAlarmDuringMaintenance(this.env.BICKR_D1, this.state.storage)) {
-			return;
-		}
 		await runCoordinatorAlarm(this.env, {
 			cache: this.threadFreshCache,
 			objectId: this.state.id.toString(),
@@ -300,12 +294,13 @@ export async function handleForumCoordinatorRequest(
 	env: ForumCoordinatorEnv,
 	context: CoordinatorContext | string = "direct",
 ): Promise<Response> {
-	const maintenanceResponse = await mutationMaintenanceResponse(request, env.BICKR_D1);
-	if (maintenanceResponse) {
-		return maintenanceResponse;
-	}
 	const coordinator: CoordinatorContext = typeof context === "string" ? { objectId: context } : context;
-	const operation = () => handleForumCoordinatorRequestExclusive(request, env, coordinator);
+	// The Worker may have admitted this write before maintenance began.
+	// Check again only after the preceding operation releases the queue.
+	const operation = async () => {
+		const blocked = await mutationMaintenanceResponse(request, env.BICKR_D1);
+		return blocked ?? handleForumCoordinatorRequestExclusive(request, env, coordinator);
+	};
 	return coordinator.queue ? coordinator.queue.run(operation) : operation();
 }
 
@@ -1625,6 +1620,7 @@ async function runCoordinatorAlarm(
 	alarmInfo?: AlarmInvocationInfo,
 ): Promise<void> {
 	const operation = async () => {
+		if (coordinator.storage && await deferAlarmDuringMaintenance(env.BICKR_D1, coordinator.storage)) return;
 		await replayCoordinatorThreadMutation(env, coordinator);
 		if (coordinator.storage) await pruneThreadMutationReceipts(coordinator.storage);
 		await runPendingGovernanceDeletionTask(env, coordinator);

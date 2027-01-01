@@ -8732,10 +8732,9 @@ export class BotRuntime {
 			const retiredSeqs = new Set(compactedRows.map(row => row.seq));
 			// A committed batch changes both body dependencies and stored repairs.
 			deferred.clear();
-			remaining = remaining.filter(row => !retiredSeqs.has(row.seq)).flatMap(row => {
-				const current = this.runtimeMessageStore().loopMessageRow(row.seq);
-				return current && !current.deleted_at && current.compacted_by == null ? [current] : [];
-			});
+			remaining = this.runtimeMessageStore().reloadActiveLoopMessageRows(
+				remaining.filter(row => !retiredSeqs.has(row.seq)).map(row => row.seq),
+			);
 			batchIndex += 1;
 		}
 		return retired.sort((left, right) => left.position - right.position || left.seq - right.seq);
