@@ -66,6 +66,9 @@ export const providerBodyReadTimeoutMs = 60_000;
 
 export const providerStreamIdleTimeoutMs = 60_000;
 
+// Leave a minute to settle the interrupted response before the run watchdog.
+export const providerStreamOutputTimeoutMs = runInactivityMs - 60_000;
+
 export const providerResponseBodyMaxBytes = 2_000_000;
 
 export const providerFailureRawResponseMaxCharacters = 64_000;

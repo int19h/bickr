@@ -63,7 +63,7 @@ describe('committed tool bookkeeping', () => {
 		vi.mocked(markBotSeenContent).mockRejectedValue(new Error('seen outage'));
 		const h = harness();
 		const result = await h.execute();
-		expect(h.events.at(-1)).toMatchObject({ type: 'tool_result', payload: { envelope: { kind: 'comment_created' } } });
+		expect(h.events.at(-1)).toMatchObject({ type: 'tool_result', payload: { result: { kind: 'reply_created', commentId: comment.id } } });
 		expect(h.pair).toHaveBeenCalledWith(result);
 		expect(markBotSeenContent).not.toHaveBeenCalled();
 		expect(await completeToolBookkeeping(h.runtime.env.BICKR_D1, bot, 'run', result)).toMatchObject([{ operation: 'seen_content' }]);

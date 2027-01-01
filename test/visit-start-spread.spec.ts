@@ -1,7 +1,7 @@
 import { env, runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { addInternalServiceAuthHeader, internalServiceUrl } from '@bickr/shared/internal-service';
-import { withD1OverloadBoundary } from '@bickr/shared/d1-boundary';
+import { d1OverloadReadRetry, withD1OverloadBoundary } from '@bickr/shared/d1-boundary';
 import { d1OverloadMessage, interceptD1, recordVisit, visitFixture } from './helpers/visit-recorder';
 import { duringMaintenance } from './helpers/maintenance';
 import { MaintenanceModeEnabledError } from '@bickr/shared/maintenance';
@@ -121,15 +121,15 @@ describe('spread start of visits started together', () => {
 		}
 	});
 
-	// Each way a delayed visit can end before its maintenance-aware renewal
+	// Each way a delayed visit can end before its maintenance-aware lease check
 	// succeeds. None of them gives the visit authority for optional cleanup,
 	// so the earlier visit's receipt and usage stay saved, and no cleanup
 	// statement reaches D1 at all.
 	it.each([
-		{ exit: 'the renewal changes no row', stop: false, refuseRenewal: false, terminal: 'tick_stopped' },
-		{ exit: 'Stop ends the wait', stop: true, refuseRenewal: false, terminal: 'tick_stopped' },
-		{ exit: 'D1 refuses the renewal', stop: false, refuseRenewal: true, terminal: 'tick_failed' },
-	] as const)('keeps an earlier follower receipt and pending usage when maintenance starts during the wait and $exit', async ({ stop, refuseRenewal, terminal }) => {
+		{ exit: 'the check finds no matching row', stop: false, refuseCheck: false, terminal: 'tick_stopped' },
+		{ exit: 'Stop ends the wait', stop: true, refuseCheck: false, terminal: 'tick_stopped' },
+		{ exit: 'D1 refuses the check', stop: false, refuseCheck: true, terminal: 'tick_failed' },
+	] as const)('keeps an earlier follower receipt and pending usage when maintenance starts during the wait and $exit', async ({ stop, refuseCheck, terminal }) => {
 		const db = testEnv.BICKR_D1;
 		const prior = await db.prepare('SELECT enabled, activated_at, updated_at FROM maintenance_control WHERE id = 1')
 			.first<{ enabled: number; activated_at: string | null; updated_at: string }>();
@@ -139,7 +139,7 @@ describe('spread start of visits started together', () => {
 		const cursor = async (botId: string) => (await db.prepare('SELECT activity_delivered_sequence AS value FROM follows WHERE follower_bot_id = ? AND followed_bot_id = ?')
 			.bind(botId, followedBotId).first<{ value: number }>())?.value;
 		const dispatched: string[] = [];
-		let renewalRefusals = refuseRenewal ? 1 : 0;
+		let checkRefusals = refuseCheck ? 1 + d1OverloadReadRetry.retries : 0;
 		let restore = () => {};
 		try {
 			await duringSpreadWait('spread-keep', async (botId, runtime) => {
@@ -166,13 +166,13 @@ describe('spread start of visits started together', () => {
 				expect(exported?.count).toBe(0);
 			}, async (botId, state, runtime) => {
 				followerOf = botId;
-				// Every D1 call of the visit is recorded, and the first lease renewal
+				// Every D1 call of the visit is recorded, and the first lease check
 				// can be refused below the overload boundary, as in production.
 				const original = runtime.env;
 				const intercepted = interceptD1(original.BICKR_D1, (sqls) => {
 					dispatched.push(...sqls);
-					if (renewalRefusals > 0 && sqls.some(sql => sql.includes('UPDATE bot_runtime_index SET lease_expires_at'))) {
-						renewalRefusals -= 1;
+					if (checkRefusals > 0 && sqls.some(sql => sql.includes('SELECT 1 AS owned FROM bot_runtime_index'))) {
+						checkRefusals -= 1;
 						throw new Error(d1OverloadMessage);
 					}
 				});
@@ -198,7 +198,7 @@ describe('spread start of visits started together', () => {
 					prompt_tokens, completion_tokens, total_tokens, usage_json, created_at) VALUES ('earlier', 1, 'model', 'model', 1000, 'https://provider.invalid', 1, 1, 2, '{}', ?)`,
 					new Date().toISOString());
 			});
-			if (refuseRenewal) expect(renewalRefusals).toBe(0);
+			if (refuseCheck) expect(checkRefusals).toBe(0);
 		} finally {
 			restore();
 			await db.prepare('UPDATE maintenance_control SET enabled = ?, activated_at = ?, updated_at = ? WHERE id = 1')

@@ -34,6 +34,7 @@ import { RuntimeFollowerActivityDelivery } from './follower-activity-delivery';
 import type { FollowerActivitySelection, NotificationDeliveryCandidate } from '@bickr/shared/follower-activity';
 import { instructionLocalizationVersion, instructionLocalizationStateKey } from '@bickr/shared/instruction-localization-migration';
 import type { RuntimeLocalizationStatus } from './instruction-localization-sweep';
+import { settlementEvent } from './tool-events';
 import { interruptedToolSettlement, type MutationIdentity, type ToolDispatchStage } from './tool-dispatch';
 import { factoryPlanMigrationKey } from './notes';
 import { applyNoteNewlineMigration, inspectNoteNewlineMigration, reviewedNoteReplacements } from './note-newline-migration';
@@ -45,7 +46,7 @@ import { approximateTextTokens } from '@bickr/shared/text-token-estimate';
 import { botServiceIssue, isCommittedBotServiceIssue, projectPublicBotServiceIssue } from '@bickr/shared/bot-service-issues';
 import { ToolCommittedOutcomeError } from '../errors';
 import { legacyReadContentFocus } from './tool-results';
-import { toolFailureGuidance, toolFailureGuidanceText, unknownToolOutcomeMessage } from './tool-recovery';
+import { toolFailureGuidance, toolFailureGuidanceText } from './tool-recovery';
 import { botText, botTextFor, type BotText } from '../localization';
 import { automaticInstructionLocale, isInstructionLocale, instructionContentLanguage, type InstructionLocale } from '@bickr/shared/instruction-language';
 import { contextBudgetDraft } from './context-budget-draft';
@@ -428,6 +429,7 @@ import {
 	OwnerNoticeExpiredError,
 	ProviderUsageExportCancelledError,
 	ProviderResponseInterruptedError,
+	ProviderStreamIdleTimeoutError,
 	runtimeErrorCause,
 	runtimeErrorText,
 	type CompactionReasoningDiagnostic,
@@ -850,6 +852,10 @@ export async function releaseStaleRuntimeRun(
 	return result.meta?.changes === 1;
 }
 
+function runtimeLeaseOwnerSql(requireMaintenanceOff?: boolean): string {
+	return `bot_id = ? AND status = 'running' AND active_run_id = ?${requireMaintenanceOff ? ` AND ${maintenanceOffSql}` : ''}`;
+}
+
 export async function renewRuntimeRunLease(
 	db: D1DatabaseLike,
 	input: { botId: string; runId: string; leaseExpiresAt: string; now: string; requireMaintenanceOff?: boolean },
@@ -860,10 +866,7 @@ export async function renewRuntimeRunLease(
 		.prepare(
 			`UPDATE bot_runtime_index
 			 SET lease_expires_at = ?, updated_at = ?
-			 WHERE bot_id = ?
-			   AND status = 'running'
-			   AND active_run_id = ?${input.requireMaintenanceOff ? `
-			   AND ${maintenanceOffSql}` : ''}`,
+			 WHERE ${runtimeLeaseOwnerSql(input.requireMaintenanceOff)}`,
 		)
 		.bind(input.leaseExpiresAt, input.now, input.botId, input.runId)
 		.run();
@@ -2125,6 +2128,7 @@ export class BotRuntime {
 	private readonly notes: BotNotesStore;
 	private activeAbortController: AbortController | null = null;
 	private activeRunId: string | null = null;
+	private acknowledgedLease?: { runId: string; expiresAt: number };
 	/**
 	 * The provider settings admission resolved for a run. Every provider request
 	 * of that run uses them, so the per-read context budget uses them too rather
@@ -3254,6 +3258,7 @@ export class BotRuntime {
 			const abortController = new AbortController();
 			this.activeAbortController = abortController;
 			this.activeRunId = runId;
+			this.acknowledgedLease = { runId, expiresAt: Date.parse(leaseExpiresAt) };
 			this.admittedRunSettings = { runId, settings: providerSettings };
 			this.clearStopRequest();
 			// The trigger the claim recorded is the single source of truth for whether
@@ -3301,8 +3306,8 @@ export class BotRuntime {
 		// Optional cleanup (follower acknowledgement, usage export) runs only for
 		// a visit that holds its authority. Admission gave it to a visit with no
 		// start wait. A delayed visit gets it only from the maintenance-aware
-		// renewal after the wait. Stop during the wait, a refused renewal, and a
-		// renewal that changes no row all leave it off. Its cleanup then keeps
+		// lease check after the wait. Stop during the wait, a refused check and a
+		// check that finds no matching row all leave it off. Its cleanup then keeps
 		// the earlier receipts and usage rows saved for a later allowed visit.
 		// Each cleanup write also requires maintenance to be off in its own
 		// statement, since maintenance can start after this point.
@@ -3613,7 +3618,7 @@ export class BotRuntime {
 			{ runId, message: { ...assistant, tool_calls: [recordedCall] }, origin: 'provider_response', status: 'interrupted', ...(pending.kind === 'provider_group' ? { options: { streamSeq: pending.requestEventSeq, requestId: pending.requestId } } : {}) },
 			{ runId, message: attachToolResultView({ role: 'tool', tool_call_id: pending.toolCall.id, content: JSON.stringify(outcome) }, settlementResultView(settlement.outcome === 'unknown' ? 'outcome_unknown' : settlement.outcome, settlement.outcome === 'not_dispatched' ? resultMessage('recovery.notDispatched') : settlement.outcome === 'interrupted' ? resultMessage('recovery.interrupted') : unknownOutcomeText(pending.toolCall.function.name), text)), origin: 'tool_failure', status: 'interrupted' },
 			assistantSeq,
-			() => { event = this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result', { name: pending.toolCall.function.name, args: pendingToolArgsForHistory(pending.toolCall.function.name, pending.args), mutationIdentity: pending.mutationIdentity, arguments: recordedCall.function.arguments, result: outcome, outcome: settlement.outcome }); },
+			() => { event = this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result', settlementEvent(pending.toolCall.function.name, settlement.outcome, pending)); },
 		);
 		if (event) this.broadcast(event);
 	}
@@ -3644,7 +3649,8 @@ export class BotRuntime {
 			for (let index = 0; index < calls.length; index++) {
 				const call = calls[index]!;
 				const settlement = settlements[index]!;
-				events.push(this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result', { name: call.function.name, args: active?.toolCall.id === call.id ? active.args : {}, ...(active?.toolCall.id === call.id ? { mutationIdentity: active.mutationIdentity } : {}), arguments: call.function.arguments, result: settlement.result, outcome: settlement.outcome }));
+				events.push(this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result',
+					settlementEvent(call.function.name, settlement.outcome, active?.toolCall.id === call.id ? active : undefined)));
 			}
 		});
 		for (const event of events) this.broadcast(event);
@@ -4208,14 +4214,18 @@ export class BotRuntime {
 			this.requireLiveExecution();
 			this.throwIfStopped(runId, signal);
 		}, signal);
-		const renewed = await renewRuntimeRunLease(db, {
-			botId,
-			runId,
-			leaseExpiresAt: new Date((this.liveness.read()?.kind === 'active' ? this.lastRunProgressAt(runId) : Date.parse(now)) + runInactivityMs).toISOString(),
-			now,
-			...(options.requireMaintenanceOff ? { requireMaintenanceOff: true } : {}),
-		});
-		if (!renewed) {
+		// The journal controls admission and the exact inactivity deadline.
+		// Between renewals check ownership on the primary using the default
+		// D1 binding without a read replica session.
+		const progressAt = this.liveness.read()?.kind === 'active' ? this.lastRunProgressAt(runId) : Date.parse(now);
+		const expiresAt = progressAt + runInactivityMs;
+		const previous = this.acknowledgedLease;
+		const renew = previous?.runId !== runId || expiresAt >= previous.expiresAt + 60_000;
+		const owned = renew
+			? await renewRuntimeRunLease(db, { botId, runId, leaseExpiresAt: new Date(expiresAt).toISOString(), now, ...options })
+			: (await db.prepare(`SELECT 1 AS owned FROM bot_runtime_index WHERE ${runtimeLeaseOwnerSql(options.requireMaintenanceOff)}`)
+				.bind(botId, runId).first<{ owned: number }>())?.owned === 1;
+		if (!owned) {
 			// Ownership moved while this execution was suspended. Treat that exactly
 			// like cancellation so it cannot publish work for a newer visit. With
 			// `requireMaintenanceOff`, maintenance that started meanwhile also
@@ -4223,6 +4233,7 @@ export class BotRuntime {
 			throw new TickStoppedError();
 		}
 		this.throwIfStopped(runId, signal);
+		if (renew && this.activeRunId === runId) this.acknowledgedLease = { runId, expiresAt };
 	}
 
 	/** Throws unless `runId` is still the active run and nobody asked it to
@@ -4429,10 +4440,10 @@ export class BotRuntime {
 				await this.renewProgressLease(bot.id, runId, runContext.signal);
 				return finishProviderLoop();
 			}
-			// No lease renewal here: the first await of a round is the renewal at
+			// The first await of a round already checks the lease at
 			// the top of `ensureProviderPromptWithinBudget`,
 			// and only local work comes before it. A stopped or deleted participant
-			// therefore stops at the same point, with one D1 write less per round.
+			// therefore stops at the same point, with one fewer D1 call per round.
 			let response: ProviderResponse;
 			let responseStatus: ProviderMessageStatus = 'complete';
 			let interruptedError: ProviderResponseInterruptedError | null = null;
@@ -4494,6 +4505,8 @@ export class BotRuntime {
 						throw error;
 					}
 				}
+				// A complete reply can still be interrupted during publication by Stop.
+				const requestState = interruptedError ? 'failed' : 'succeeded';
 				try {
 					this.throwIfStopped(runId, runContext.signal);
 				} catch (error) {
@@ -4540,7 +4553,7 @@ export class BotRuntime {
 							log.settle(attemptId, responseStatus === 'interrupted' ? { kind: 'interrupted', response: JSON.stringify(providerResponseLogPayload(response, responseStatus)) } : { kind: 'success', response: JSON.stringify(providerResponseLogPayload(response, responseStatus)) });
 							if (providerResponseMessageForHistory(response)) log.stageResponsePublication({ kind: 'provider_response', runId, requestId: logicalRequestId!, eventSeq: requestEvent.seq, attemptId, assistantSeq: null, pendingCallIds: response.toolCalls.map(call => call.id) });
 						}
-						log.finish(logicalRequestId!, 'succeeded');
+						log.finish(logicalRequestId!, requestState);
 					});
 				};
 				if (response.usage) {
@@ -4800,8 +4813,7 @@ export class BotRuntime {
 				consecutiveToolFailures += 1;
 				this.appendEvent(runId, 'tool_result', {
 					name: toolCall.function.name || 'unknown_tool',
-					args: failure.args,
-					result: failure,
+					result: { ok: false, code: failure.code },
 					displayContext: { worldHandle: bot.homeWorldHandle },
 					error: true,
 					ownerDiagnostic: { cause: runtimeErrorCause(error), ...(error instanceof Error && error.cause !== undefined ? { underlyingCause: runtimeErrorCause(error.cause) } : {}) },
@@ -4837,7 +4849,7 @@ export class BotRuntime {
 					if (!pendingToolCallIds.has(remaining.id)) continue;
 					pendingToolCallIds.delete(remaining.id);
 					const outcome = { kind: 'not_attempted', message: bot.text.format('recovery.unknown.siblingNotAttempted') };
-					const event = this.appendEvent(runId, 'tool_result', { name: remaining.function.name, arguments: toolCallForHistory(remaining).function.arguments, result: outcome, outcome: 'not_started', unknownOutcomeCount });
+					const event = this.appendEvent(runId, 'tool_result', { ...settlementEvent(remaining.function.name, 'not_started'), unknownOutcomeCount });
 					appendAssistantToolResultPair(remaining, attachToolResultView({ role: 'tool', tool_call_id: remaining.id, content: JSON.stringify(outcome) }, settlementResultView('not_attempted', { kind: 'message', key: 'recovery.unknown.siblingNotAttempted', parameters: {} }, bot.text)), 'tool_failure', 'complete', { displayEventSeq: event.seq });
 					await this.dropGeneratedProviderToolCall(runId, requestEvent.seq, remaining, 'earlier_outcome_unknown');
 				}
@@ -4891,10 +4903,10 @@ export class BotRuntime {
 					continue;
 				}
 				let result: ToolResult;
-				let leaseRenewed = false;
+				let leaseChecked = false;
 				try {
 					await this.renewProgressLease(bot.id, runId, runContext.signal);
-					leaseRenewed = true;
+					leaseChecked = true;
 					this.setPendingTool(bot.text, runId, toolCall, args, assistantMessage!, providerResponseGroup.current?.seq ?? null, { id: logicalRequestId!, eventSeq: requestEvent.seq });
 					result = await this.executeTool(bot, runId, toolCall.function.name, args, { ...runContext, inferenceAttribution: response.inferenceAttribution, toolInvocationId: `${runId}:${requestEvent.seq}:${toolCall.id}`, toolCallId: toolCall.id }, (success) => {
 						const recordedToolCall = toolCallForHistory(toolCall, success);
@@ -4927,7 +4939,11 @@ export class BotRuntime {
 						const related = committed.some((item) => (item.kind === 'recorded' || item.kind === 'committed') && item.scope.related);
 						const unrelated = committed.some((item) => (item.kind === 'recorded' || item.kind === 'committed') && item.scope.unrelated);
 						pendingToolCallIds.delete(toolCall.id);
-						const event = this.appendEvent(runId, 'tool_result', { name: canonicalName, args: providerToolArgs(canonicalName, args), result: outcome, outcome: 'partial', ownerDiagnostic: { cause: runtimeErrorCause(error.cause) } });
+						const event = this.appendEvent(runId, 'tool_result', {
+							name: canonicalName, outcome: 'partial',
+							result: { kind: 'batch', items: error.items.map(({ kind, target }) => ({ kind, target })) },
+							ownerDiagnostic: { cause: runtimeErrorCause(error.cause) },
+						});
 						appendAssistantToolResultPair(toolCall, attachToolResultView({ role: 'tool', tool_call_id: toolCall.id, content: renderToolResultView(outcomeView, contextWithProducedReferences(context, [outcomeView])) }, outcomeView), 'tool_result', unknown ? 'interrupted' : 'complete', { displayEventSeq: event.seq });
 						const seenItems = error.items.flatMap((item) => item.kind === 'recorded' ? seenItemsFromToolResultEnvelope(item.envelope) : []);
 						await this.finishToolBookkeeping(bot, runId, { name: canonicalName, result: outcome, providerResult: outcome, envelope: { kind: 'batch_settled' }, displayEventSeq: event.seq,
@@ -4970,14 +4986,16 @@ export class BotRuntime {
 						continue;
 					}
 					if (error instanceof ToolCommittedOutcomeError) {
-						const outcome = { kind: 'completed_result_unavailable', message: bot.text.formatDescriptor(error.issue) };
 						const outcomeView = settlementResultView('completed_result_unavailable', resultDescriptor(error.issue), bot.text);
 						pendingToolCallIds.delete(toolCall.id);
 						consecutiveToolFailures = 0;
 						successfulToolCallsThisIteration += 1;
 						mutatingToolUsedThisIteration ||= mutableToolNames.has(canonicalName);
 						if (error.scope.related) spotlightMutationCount += 1;
-						this.appendEvent(runId, 'tool_result', { name: canonicalName, args: providerToolArgs(canonicalName, args), mutationIdentity: this.pendingMutationIdentity(runId, toolCall.id), result: outcome, outcome: 'committed', ownerDiagnostic: { message: error.message } });
+						this.appendEvent(runId, 'tool_result', {
+							...settlementEvent(canonicalName, 'committed', { args, mutationIdentity: this.pendingMutationIdentity(runId, toolCall.id) }),
+							ownerDiagnostic: { message: error.message },
+						});
 						appendAssistantToolResultPair(toolCall, attachToolResultView({ role: 'tool', tool_call_id: toolCall.id, content: renderToolResultView(outcomeView, contextWithProducedReferences(context, [outcomeView])) }, outcomeView), 'tool_result', 'complete');
 						if (runContext.spotlightId) {
 							await this.dropPendingGeneratedProviderToolCalls(runId, requestEvent.seq, response.toolCalls, pendingToolCallIds, 'committed_result_unavailable');
@@ -4993,10 +5011,9 @@ export class BotRuntime {
 					}
 					if (error instanceof ToolOutcomeUnknownError) {
 						spotlightOutcomeUncertain ||= error.scope.related;
-						const outcome = { kind: 'outcome_unknown', message: unknownToolOutcomeMessage(bot.text, canonicalName) };
 						const outcomeView = settlementResultView('outcome_unknown', unknownOutcomeText(canonicalName), bot.text);
 						pendingToolCallIds.delete(toolCall.id);
-						this.appendEvent(runId, 'tool_result', { name: canonicalName, args: providerToolArgs(canonicalName, args), mutationIdentity: this.pendingMutationIdentity(runId, toolCall.id), result: outcome, outcome: 'unknown' });
+						this.appendEvent(runId, 'tool_result', settlementEvent(canonicalName, 'unknown', { args, mutationIdentity: this.pendingMutationIdentity(runId, toolCall.id) }));
 						appendAssistantToolResultPair(toolCall, attachToolResultView({ role: 'tool', tool_call_id: toolCall.id, content: renderToolResultView(outcomeView, contextWithProducedReferences(context, [outcomeView])) }, outcomeView), 'tool_failure', 'interrupted');
 						const recovery = await recoverUnknownOutcome(error);
 						if (recovery === 'pause' || isRuntimeReplyTool(canonicalName)) {
@@ -5012,10 +5029,9 @@ export class BotRuntime {
 						});
 						throw error;
 					}
-					// The lease renewal before the tool is Bickr's own write. An overload
-					// there, whatever its outcome, is not the participant's failure, and
-					// no tool was sent yet.
-					if (isRefusedOverload(error) || (!leaseRenewed && isTypedOverloadError(error))) {
+					// An overload in the lease check, whether a read or a write,
+					// ends the visit before Bickr sends the tool.
+					if (isRefusedOverload(error) || (!leaseChecked && isTypedOverloadError(error))) {
 						endVisitForRefusedOverload(error);
 					}
 					if (error instanceof SelfCorrectingToolCallError) {
@@ -5128,7 +5144,7 @@ export class BotRuntime {
 			const settlement = interruptedToolSettlement(settlementText, toolCall.function.name, active?.stage ?? 'prepared');
 			const content = JSON.stringify(settlement.result);
 			let event: BotRuntimeEvent | undefined;
-			const commit = () => { event = this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result', { name: toolCall.function.name, ...(active ? { args: pendingToolArgsForHistory(toolCall.function.name, active.args), mutationIdentity: active.mutationIdentity } : {}), arguments: toolCallForHistory(toolCall).function.arguments, result: settlement.result, outcome: settlement.outcome }); };
+			const commit = () => { event = this.runtimeEventsStore().appendEventWithoutBroadcast(runId, 'tool_result', settlementEvent(toolCall.function.name, settlement.outcome, active)); };
 			const toolMessage: ChatMessage = {
 				role: 'tool',
 				tool_call_id: toolCall.id,
@@ -5210,11 +5226,16 @@ export class BotRuntime {
 			const attemptId = this.agentLogStore().startAttempt(requestId, body);
 
 			try {
+				let dispatchedAt = Date.now();
+				const onDispatch = this.providerProgressCallback(runId);
 				const streamResponse = providerStreamFetchResponse(await this.fetchProviderResponse(
-					requestSettings, endpoint, body, signal, this.providerProgressCallback(runId),
+					requestSettings, endpoint, body, signal, () => {
+						dispatchedAt = Date.now();
+						onDispatch?.();
+					},
 				));
 				const response = await this.consumeProviderResponse(
-					runId, streamSeq, streamResponse.stream, signal, streamResponse.responseId, streamResponse.transportStatus,
+					runId, streamSeq, streamResponse.stream, signal, streamResponse.responseId, streamResponse.transportStatus, dispatchedAt,
 				);
 				this.agentLogStore().recordAttribution(attemptId, inferenceAttribution);
 				if (response.usage) {
@@ -5246,7 +5267,11 @@ export class BotRuntime {
 					settings: requestSettings,
 				});
 				if (error instanceof ProviderResponseInterruptedError) {
-					throw new ProviderResponseInterruptedError({ ...error.response, requestBody: body, inferenceAttribution, inferenceAttemptId: attemptId }, error.originalError);
+					// Keep the terminal cause and attempt count without entering the retry policy.
+					const cause = error.originalError instanceof ProviderStreamIdleTimeoutError
+						? new ProviderLoopRequestError(error.originalError, body, this.agentLogStore().attemptCount(requestId))
+						: error.originalError;
+					throw new ProviderResponseInterruptedError({ ...error.response, requestBody: body, inferenceAttribution, inferenceAttemptId: attemptId }, cause);
 				}
 				if (error instanceof TickStoppedError || isAbortError(error)) {
 					throw error;
@@ -5612,6 +5637,7 @@ export class BotRuntime {
 		signal: AbortSignal,
 		generationResponseId?: string,
 		transportStatus?: number,
+		dispatchedAt?: number,
 	): Promise<ProviderResponse> {
 		return consumeProviderSseResponse(
 			runId,
@@ -5632,6 +5658,7 @@ export class BotRuntime {
 					this.broadcastProviderDelta(activeRunId, activeStreamSeq, payload),
 			},
 			generationResponseId,
+			dispatchedAt,
 		);
 	}
 

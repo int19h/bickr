@@ -1,7 +1,7 @@
 import { buildToolResultView, renderToolResultView, resultViewBuildRenderContext, shownReadPosts } from './tool-result-views';
 import { scheduleHumanNotificationFanout } from '@bickr/shared/human-notification-fanout';
 import { commentParentPath } from '@bickr/shared/comment-path';
-import { formatCommentRef, formatThreadRef } from '@bickr/shared/ids';
+import { toolEventResult } from './tool-events';
 import { maxCommentReadDepth } from '../constants';
 import { readCommentSnapshots } from './read-comment-snapshots';
 import { walkReadTree } from './read-tree';
@@ -49,7 +49,6 @@ import type {
 	ToolActivityFeed,
 	ToolResultContentItem,
 	ToolResultCommentSection,
-	ReadAudit,
 	ToolResultEnvelope,
 	ToolResultRead,
 	ToolResultProfileAction,
@@ -616,15 +615,7 @@ export class RuntimeTools {
 		const providerResult: unknown = renderToolResultView(view, resultViewBuildRenderContext(view, { text: bot.text, time: { settings: participantTimeSettingsOf(bot), createdAt: bot.createdAt } }));
 		const toolResultPayload = {
 			name: canonicalName,
-			args: providerToolArgs(canonicalName, normalizedArgs),
-			// A read's final typed view lives in its loop message. The event keeps
-			// its requested sections and never copies a source or rendered tree.
-			...(envelope.kind === 'comments_read'
-				? { result: { kind: 'read_audit', form: 'list', sections: envelope.sections.map(section => ({ kind: section.kind, commentRef: formatCommentRef(section.commentId) })) } satisfies ReadAudit }
-				: envelope.kind === 'posts_read'
-					? { result: { kind: 'read_audit', form: 'single', threadRef: formatThreadRef(envelope.read.thread.id),
-						...(envelope.read.targetCommentId ? { commentRef: formatCommentRef(envelope.read.targetCommentId) } : {}) } satisfies ReadAudit }
-					: { result, envelope }),
+			result: toolEventResult(envelope, normalizedArgs),
 			displayContext: { worldHandle: bot.homeWorldHandle },
 		};
 		const toolResultEvent = this.runtime.appendEvent(runId, 'tool_result', toolResultPayload);
@@ -1285,6 +1276,18 @@ function duplicateReplyFromToolResult(row: RuntimeRow, botId: string, body: stri
 	if (payload.error === true || (toolName !== 'reply_to_comment' && toolName !== 'make_additional_reply_to_the_same_comment')) {
 		return null;
 	}
+	const result = runtimeRecord(payload.result);
+	if (result.kind === 'reply_created') {
+		if (result.authorBotId !== botId || result.authoredBody !== body.trim()) return null;
+		const thread = runtimeRecord(result.thread);
+		const threadId = stringValue(thread.id);
+		const commentId = stringValue(result.commentId);
+		const world = stringValue(thread.worldHandle);
+		const forum = stringValue(thread.forumHandle);
+		if (!threadId || !commentId || !world || !forum) return null;
+		return { threadId, commentId, urlPath: commentUrlPathFromParts(world, forum, threadId, commentId), seq: row.seq };
+	}
+	// Pre-audit events keep their original typed envelope or raw result.
 	const envelope = legacyStoredToolResultEnvelope(payload);
 	if (envelope.kind !== 'comment_created') {
 		return null;

@@ -153,14 +153,14 @@ function toolCallStream(calls: ScriptedToolCall[]): Response {
 
 /**
  * An enabled participant with a configured model, a forum with one thread by
- * another participant, and six comments on it by six more participants.
+ * another participant, and one comment per additional participant (six by default).
  */
-export async function visitFixture(prefix: string) {
+export async function visitFixture(prefix: string, commentCount = 6) {
 	const cookie = await authCookie();
 	await seedWorld(cookie);
 	const participant = await createBotForTest(cookie, `${prefix}-visitor`, { enabled: true });
 	const author = await createBotForTest(cookie, `${prefix}-author`);
-	const others = await Promise.all(Array.from({ length: 6 }, (_, index) => createBotForTest(cookie, `${prefix}-other-${index}`)));
+	const others = await Promise.all(Array.from({ length: commentCount }, (_, index) => createBotForTest(cookie, `${prefix}-other-${index}`)));
 	const forum = await createForumForTest(cookie, `${prefix}-forum`);
 	const thread = await createThreadForTest(forum.id, author.id, 'A thread to read', 'The visitor reads and replies.');
 	const comments = [];

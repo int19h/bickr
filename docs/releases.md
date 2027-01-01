@@ -136,6 +136,13 @@ References: [Wrangler commands](https://developers.cloudflare.com/workers/wrangl
 [Wrangler operation records](https://developers.cloudflare.com/workers/wrangler/system-environment-variables/),
 and [D1 migrations](https://developers.cloudflare.com/d1/reference/migrations/).
 
+## Compact tool events
+
+If you roll back to the 30 December 2026 release after the runtime has stored
+compact reply events, `make_additional_reply_to_the_same_comment` can post
+identical text twice because that release cannot recognize the compact event
+in its recent-reply check.
+
 ## Markdown tool results
 
 A legacy row is an active tool result without a stored view.

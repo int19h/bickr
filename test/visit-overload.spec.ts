@@ -9,7 +9,7 @@ import { testEnv } from './helpers/index-harness';
 afterEach(() => vi.restoreAllMocks());
 
 const overload = () => new Error(d1OverloadMessage);
-const leaseRenewal = 'UPDATE bot_runtime_index SET lease_expires_at = ?';
+const leaseCheck = 'SELECT 1 AS owned FROM bot_runtime_index';
 
 async function runtimeRow(botId: string) {
 	return testEnv.BICKR_D1.prepare('SELECT enabled, status, active_run_id AS activeRunId, lease_expires_at AS leaseExpiresAt, next_due_at AS nextDueAt, last_error AS lastError FROM bot_runtime_index WHERE bot_id = ?')
@@ -26,9 +26,8 @@ describe('D1 overload during a visit', () => {
 	it('reports an overload-only failure as temporary, keeps the participant running, and keeps its failure streak', async () => {
 		const fixture = await visitFixture('busy');
 		const startedAt = Date.now();
-		// Every lease renewal is refused, so the visit cannot go on. It is a write,
-		// so the boundary does not retry it.
-		const { outcome } = await recordVisit(fixture.participant.id, [], { faults: [{ sql: leaseRenewal, times: 1_000, error: overload }] });
+		// Refuse the lease check and all its read retries.
+		const { outcome } = await recordVisit(fixture.participant.id, [], { faults: [{ sql: leaseCheck, times: 1_000, error: overload }] });
 		expect(outcome.run, JSON.stringify(outcome.run)).toMatchObject({ status: 'failed', error: serviceBusyMessage });
 		expect(outcome.events.at(-1)).toMatchObject({ type: 'tick_failed', payload: expect.objectContaining({ message: serviceBusyMessage }) });
 		expect(outcome.events.at(-1)!.payload.pauseRequested).toBeUndefined();
@@ -47,7 +46,7 @@ describe('D1 overload during a visit', () => {
 		const fixture = await visitFixture('broken');
 		const { outcome } = await recordVisit(fixture.participant.id, [], {
 			faults: [
-				{ sql: leaseRenewal, times: 1_000, error: () => new Error('D1_ERROR: no such column: lease_expires_at') },
+				{ sql: leaseCheck, times: 1_000, error: () => new Error('D1_ERROR: no such column: lease_expires_at') },
 				// The owner notification survives one overload.
 				{ sql: 'INSERT OR IGNORE INTO human_notifications', times: 1, error: overload },
 			],
@@ -186,7 +185,7 @@ describe('D1 overload during a visit', () => {
 		const results = outcome.events.filter(event => event.type === 'tool_result');
 		expect(failedToolResults(outcome)).toHaveLength(5);
 		// The successful read, after the five failures, with no failure count.
-		expect(results[5]?.payload).toMatchObject({ name: 'read_thread_by_id', args: { threadRef: `t/${fixture.thread.id}` } });
+		expect(results[5]?.payload).toMatchObject({ name: 'read_thread_by_id', result: { kind: 'read_audit', threadRef: `t/${fixture.thread.id}` } });
 		expect(results[5]?.payload.error).toBeUndefined();
 		expect(results[5]?.payload.consecutiveFailures).toBeUndefined();
 		// The refused read is interrupted, not a failed call.
@@ -259,7 +258,7 @@ describe('D1 overload during a visit', () => {
 		const finishedAt = Date.now();
 		const { outcome, calls } = await recordVisit(botId, [], {
 			faults: [
-				{ sql: leaseRenewal, times: 1_000, error: brokenLease },
+				{ sql: leaseCheck, times: 1_000, error: brokenLease },
 				// Every attempt in this visit is refused, as in one 10-second window.
 				{ sql: notificationInsert, times: 1_000, error: resourceWindow },
 			],
@@ -292,7 +291,7 @@ describe('D1 overload during a visit', () => {
 		const botId = fixture.participant.id;
 		const { outcome } = await recordVisit(botId, [], {
 			faults: [
-				{ sql: leaseRenewal, times: 1_000, error: brokenLease },
+				{ sql: leaseCheck, times: 1_000, error: brokenLease },
 				{ sql: notificationInsert, times: 1_000, error: resourceWindow },
 			],
 		});
@@ -432,7 +431,7 @@ describe('D1 overload during a visit', () => {
 		const botId = fixture.participant.id;
 		const { outcome } = await recordVisit(botId, [], {
 			faults: [
-				{ sql: leaseRenewal, times: 1_000, error: brokenLease },
+				{ sql: leaseCheck, times: 1_000, error: brokenLease },
 				{ sql: notificationInsert, times: 1_000, error: resourceWindow, afterCommit: true },
 			],
 		});

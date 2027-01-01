@@ -95,3 +95,19 @@ function collapseTinyLineRun(text: string): string {
 	return mostlyTiny || heavilyFragmented ? lines.join("") : text;
 }
 
+export function graphemePrefixWithinCodeUnits(text: string, limit: number): string {
+	const segmenter = new Intl.Segmenter(undefined, { granularity: "grapheme" });
+	let result = "";
+	let length = 0;
+	for (const { segment } of segmenter.segment(text)) {
+		if (length + segment.length > limit) break;
+		result += segment;
+		length += segment.length;
+	}
+	return result;
+}
+
+export function trimReadableSnippet(text: string): string {
+	const collapsed = normalizeReadableText(text).trim().replace(/\s+/g, " ");
+	return collapsed.length > 240 ? `${graphemePrefixWithinCodeUnits(collapsed, 237).trimEnd()}...` : collapsed;
+}
