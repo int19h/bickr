@@ -849,6 +849,10 @@ export async function releaseStaleRuntimeRun(
 	return result.meta?.changes === 1;
 }
 
+function runtimeLeaseOwnerSql(requireMaintenanceOff?: boolean): string {
+	return `bot_id = ? AND status = 'running' AND active_run_id = ?${requireMaintenanceOff ? ` AND ${maintenanceOffSql}` : ''}`;
+}
+
 export async function renewRuntimeRunLease(
 	db: D1DatabaseLike,
 	input: { botId: string; runId: string; leaseExpiresAt: string; now: string; requireMaintenanceOff?: boolean },
@@ -859,10 +863,7 @@ export async function renewRuntimeRunLease(
 		.prepare(
 			`UPDATE bot_runtime_index
 			 SET lease_expires_at = ?, updated_at = ?
-			 WHERE bot_id = ?
-			   AND status = 'running'
-			   AND active_run_id = ?${input.requireMaintenanceOff ? `
-			   AND ${maintenanceOffSql}` : ''}`,
+			 WHERE ${runtimeLeaseOwnerSql(input.requireMaintenanceOff)}`,
 		)
 		.bind(input.leaseExpiresAt, input.now, input.botId, input.runId)
 		.run();
@@ -2124,6 +2125,7 @@ export class BotRuntime {
 	private readonly notes: BotNotesStore;
 	private activeAbortController: AbortController | null = null;
 	private activeRunId: string | null = null;
+	private acknowledgedLease?: { runId: string; expiresAt: number };
 	/**
 	 * The provider settings admission resolved for a run. Every provider request
 	 * of that run uses them, so the per-read context budget uses them too rather
@@ -3253,6 +3255,7 @@ export class BotRuntime {
 			const abortController = new AbortController();
 			this.activeAbortController = abortController;
 			this.activeRunId = runId;
+			this.acknowledgedLease = { runId, expiresAt: Date.parse(leaseExpiresAt) };
 			this.admittedRunSettings = { runId, settings: providerSettings };
 			this.clearStopRequest();
 			// The trigger the claim recorded is the single source of truth for whether
@@ -3300,8 +3303,8 @@ export class BotRuntime {
 		// Optional cleanup (follower acknowledgement, usage export) runs only for
 		// a visit that holds its authority. Admission gave it to a visit with no
 		// start wait. A delayed visit gets it only from the maintenance-aware
-		// renewal after the wait. Stop during the wait, a refused renewal, and a
-		// renewal that changes no row all leave it off. Its cleanup then keeps
+		// lease check after the wait. Stop during the wait, a refused check and a
+		// check that finds no matching row all leave it off. Its cleanup then keeps
 		// the earlier receipts and usage rows saved for a later allowed visit.
 		// Each cleanup write also requires maintenance to be off in its own
 		// statement, since maintenance can start after this point.
@@ -4207,14 +4210,18 @@ export class BotRuntime {
 			this.requireLiveExecution();
 			this.throwIfStopped(runId, signal);
 		}, signal);
-		const renewed = await renewRuntimeRunLease(db, {
-			botId,
-			runId,
-			leaseExpiresAt: new Date((this.liveness.read()?.kind === 'active' ? this.lastRunProgressAt(runId) : Date.parse(now)) + runInactivityMs).toISOString(),
-			now,
-			...(options.requireMaintenanceOff ? { requireMaintenanceOff: true } : {}),
-		});
-		if (!renewed) {
+		// The journal controls admission and the exact inactivity deadline.
+		// Between renewals check ownership on the primary using the default
+		// D1 binding without a read replica session.
+		const progressAt = this.liveness.read()?.kind === 'active' ? this.lastRunProgressAt(runId) : Date.parse(now);
+		const expiresAt = progressAt + runInactivityMs;
+		const previous = this.acknowledgedLease;
+		const renew = previous?.runId !== runId || expiresAt >= previous.expiresAt + 60_000;
+		const owned = renew
+			? await renewRuntimeRunLease(db, { botId, runId, leaseExpiresAt: new Date(expiresAt).toISOString(), now, ...options })
+			: (await db.prepare(`SELECT 1 AS owned FROM bot_runtime_index WHERE ${runtimeLeaseOwnerSql(options.requireMaintenanceOff)}`)
+				.bind(botId, runId).first<{ owned: number }>())?.owned === 1;
+		if (!owned) {
 			// Ownership moved while this execution was suspended. Treat that exactly
 			// like cancellation so it cannot publish work for a newer visit. With
 			// `requireMaintenanceOff`, maintenance that started meanwhile also
@@ -4222,6 +4229,7 @@ export class BotRuntime {
 			throw new TickStoppedError();
 		}
 		this.throwIfStopped(runId, signal);
+		if (renew && this.activeRunId === runId) this.acknowledgedLease = { runId, expiresAt };
 	}
 
 	/** Throws unless `runId` is still the active run and nobody asked it to
@@ -4428,10 +4436,10 @@ export class BotRuntime {
 				await this.renewProgressLease(bot.id, runId, runContext.signal);
 				return finishProviderLoop();
 			}
-			// No lease renewal here: the first await of a round is the renewal at
+			// The first await of a round already checks the lease at
 			// the top of `ensureProviderPromptWithinBudget`,
 			// and only local work comes before it. A stopped or deleted participant
-			// therefore stops at the same point, with one D1 write less per round.
+			// therefore stops at the same point, with one fewer D1 call per round.
 			let response: ProviderResponse;
 			let responseStatus: ProviderMessageStatus = 'complete';
 			let interruptedError: ProviderResponseInterruptedError | null = null;
@@ -4890,10 +4898,10 @@ export class BotRuntime {
 					continue;
 				}
 				let result: ToolResult;
-				let leaseRenewed = false;
+				let leaseChecked = false;
 				try {
 					await this.renewProgressLease(bot.id, runId, runContext.signal);
-					leaseRenewed = true;
+					leaseChecked = true;
 					this.setPendingTool(bot.text, runId, toolCall, args, assistantMessage!, providerResponseGroup.current?.seq ?? null, { id: logicalRequestId!, eventSeq: requestEvent.seq });
 					result = await this.executeTool(bot, runId, toolCall.function.name, args, { ...runContext, inferenceAttribution: response.inferenceAttribution, toolInvocationId: `${runId}:${requestEvent.seq}:${toolCall.id}`, toolCallId: toolCall.id }, (success) => {
 						const recordedToolCall = toolCallForHistory(toolCall, success);
@@ -5010,10 +5018,9 @@ export class BotRuntime {
 						});
 						throw error;
 					}
-					// The lease renewal before the tool is Bickr's own write. An overload
-					// there, whatever its outcome, is not the participant's failure, and
-					// no tool was sent yet.
-					if (isRefusedOverload(error) || (!leaseRenewed && isTypedOverloadError(error))) {
+					// An overload in the lease check, whether a read or a write,
+					// ends the visit before Bickr sends the tool.
+					if (isRefusedOverload(error) || (!leaseChecked && isTypedOverloadError(error))) {
 						endVisitForRefusedOverload(error);
 					}
 					if (error instanceof SelfCorrectingToolCallError) {

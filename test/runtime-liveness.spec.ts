@@ -2,7 +2,7 @@ import { unknownToolOutcomeMessage } from '../workers/agent-runtime/src/runtime/
 import { testResultContext } from '../workers/agent-runtime/src/runtime/result-render-context.test-support';
 import { attachToolResultView, renderStoredLoopMessage } from "../workers/agent-runtime/src/runtime/result-messages";
 import { env } from 'cloudflare:workers';
-import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { describe, expect, it, vi } from 'vitest';
 import { botById, rawBotById } from '@bickr/shared/repository';
 import { ExclusiveOperationQueue } from '@bickr/shared/exclusive-operation-queue';
@@ -31,6 +31,8 @@ type InspectRuntime = {
 	readStatus(botId: string): Promise<BotRuntimeStatus>;
 	activeRunId: string | null;
 	activeAbortController: AbortController | null;
+	renewProgressLease(botId: string, runId: string, signal: AbortSignal): Promise<void>;
+	recoverStaleRun(botId: string): Promise<unknown>;
 	appendEvent(runId: string, type: BotRuntimeEventType, payload: unknown): BotRuntimeEvent;
 	broadcastProviderDelta(runId: string, seq: number, payload: object): void;
 	finalizeRun(_context: typeof testResultContext, runId: string, type: 'tick_failed', payload: object): Promise<boolean>;
@@ -60,6 +62,63 @@ async function running(handle: string) {
 }
 
 describe('runtime liveness in a real SQLite Durable Object', () => {
+	it('checks every time and renews at each full minute of progress in a 150-second visit', async () => {
+		const { bot, stub, runId } = await running('lease-progress');
+		await runInDurableObject(stub, async (instance, state) => {
+			const runtime = instance as unknown as InspectRuntime;
+			const journal = new RunLiveness(state.storage);
+			const start = Date.now();
+			const original = runtime.env;
+			const { binding, calls } = recordD1Calls(original.BICKR_D1);
+			runtime.env = { ...original, BICKR_D1: binding };
+			try {
+				// The fixture starts with no in-memory claim acknowledgement.
+				for (const elapsed of [0, 59_999, 60_000, 119_999, 120_000, 150_000]) {
+					journal.progress(runId, start + elapsed);
+					await runtime.renewProgressLease(bot.id, runId, runtime.activeAbortController!.signal);
+				}
+				expect(calls.map(call => call.method)).toEqual(['run', 'first', 'run', 'first', 'run', 'first']);
+				expect(calls.filter(call => call.method === 'run').map(call => call.queries[0]!.bindings[0]))
+					.toEqual([0, 60_000, 120_000].map(offset => new Date(start + offset + runInactivityMs).toISOString()));
+			} finally {
+				runtime.env = original;
+			}
+		});
+	});
+
+	it('keeps a healthy journal through restart despite an expired D1 lease and writes on the next check', async () => {
+		const { bot, stub, runId } = await running('lease-restart');
+		await runInDurableObject(stub, async instance => {
+			const runtime = instance as unknown as InspectRuntime;
+			await runtime.renewProgressLease(bot.id, runId, runtime.activeAbortController!.signal);
+		});
+		await evictDurableObject(stub);
+		await testEnv.BICKR_D1.prepare('UPDATE bot_runtime_index SET lease_expires_at = ? WHERE bot_id = ?')
+			.bind(new Date(Date.now() - 1).toISOString(), bot.id).run();
+		await runInDurableObject(stub, async instance => {
+			const runtime = instance as unknown as InspectRuntime;
+			expect(await runtime.recoverStaleRun(bot.id)).toMatchObject({ kind: 'current', runId });
+			expect(await runtime.admitTick(bot.id, 'manual', {})).toMatchObject({
+				admitted: false, result: { run: { runId, status: 'already_running' } },
+			});
+			// Eviction drops the executor. Recreate only the fixture's local
+			// execution state to exercise the first check with a cold cache.
+			expect(runtime.activeRunId).toBeNull();
+			runtime.activeRunId = runId;
+			runtime.activeAbortController = new AbortController();
+			const original = runtime.env;
+			const { binding, calls } = recordD1Calls(original.BICKR_D1);
+			runtime.env = { ...original, BICKR_D1: binding };
+			try {
+				await runtime.renewProgressLease(bot.id, runId, runtime.activeAbortController.signal);
+				await runtime.renewProgressLease(bot.id, runId, runtime.activeAbortController.signal);
+				expect(calls.map(call => call.method)).toEqual(['run', 'first']);
+			} finally {
+				runtime.env = original;
+			}
+		});
+	});
+
 	it('uses active-run events and meaningful streaming, excluding injections and retries', async () => {
 		const { stub, runId } = await running('liveness-progress');
 		await runInDurableObject(stub, (instance, state) => {
@@ -341,7 +400,7 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 		expect(notice).toBeNull();
 	});
 
-	it('settles visit-end compaction when the lease renewal fails after a valid answer', async () => {
+	it('settles visit-end compaction when the lease check fails after a valid answer', async () => {
 		const { bot, stub, runId } = await running('last-summary-renewal');
 		const document = await botById(testEnv.BICKR_KV, testEnv.BICKR_D1, bot.id);
 		const text = botText('en');
@@ -377,10 +436,10 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 				usage: { promptTokens: 30_000, completionTokens: 900, totalTokens: 30_900, cachedTokens: 0, reasoningTokens: 100, cost: 0.2, raw: { total_tokens: 30_900, cost: 0.2 } },
 			});
 			const original = runtime.env;
-			let renewalFailed = false;
+			let checkFailed = false;
 			const { binding } = recordD1Calls(original.BICKR_D1, async ({ queries }) => {
-				if (renewalFailed || !summarize.mock.calls.length || !queries[0]?.sql.includes('SET lease_expires_at = ?')) return;
-				renewalFailed = true;
+				if (!summarize.mock.calls.length || !queries[0]?.sql.includes('SELECT 1 AS owned FROM bot_runtime_index')) return;
+				checkFailed = true;
 				throw new Error(d1OverloadMessage);
 			});
 			const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
@@ -391,7 +450,7 @@ describe('runtime liveness in a real SQLite Durable Object', () => {
 					providerSettings: { text, apiKey: 'fixture', baseUrl: 'https://provider.test/v1', model: 'fixture', toolCalls: 'at_will', temperature: 0.2 },
 					runId, abortController: runtime.activeAbortController!, mode: 'normal', setupMode: 'continuation',
 				})).toEqual({ runId, status: 'completed' });
-				expect(renewalFailed).toBe(true);
+				expect(checkFailed).toBe(true);
 				expect(summarize).toHaveBeenCalledOnce();
 				expect(warn.mock.calls.filter(([label]) => label === 'visit-end compaction failed')).toEqual([
 					['visit-end compaction failed', { runId, cause: { kind: 'service_busy' } }],
