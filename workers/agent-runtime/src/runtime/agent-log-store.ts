@@ -2,7 +2,7 @@ import { fitsInline, initializeStoredJson, readStoredJson, storedJsonSchema, uni
 import { attemptAttribution, attemptMessages, attemptUsage, type AttemptUsageRow } from './agent-log-attempt-details';
 import { agentLogReasoningDetailKey, type AgentLogPartialResponse, type AgentLogStreamDelta, type AgentLogReasoningPart, type InferenceAttribution } from '@bickr/shared/model';
 import { logFailure, logAttemptOutcome, readLogAttemptOutcome, readLogAttemptKind, readLogFailure, readLogCompactionOutcome, logAuthor, logCompactionOutcome, logToolDelta, logTrigger, logPartial, logStreamDelta, storedLogValue } from './agent-log-codecs';
-import { runtimeStorageClearedStateKey } from '../constants';
+import { runtimeStorageClearedStateKey, runtimeStoredValueByteLimit } from '../constants';
 import { assertExecutionPublication } from './execution-scope';
 import { agentLogAuthor, type AgentLogAuthor, type AgentLogAttempt, type AgentLogAttemptOutcome, type AgentLogAttemptSummary, type AgentLogCompactionOutcome, type AgentLogCompactionSession, type AgentLogCompactionTrigger, type AgentLogEntry, type AgentLogFailure, type AgentLogRequest, type AgentLogSource, type AgentLogRequestSummary, type BotLoopMessage } from '@bickr/shared/model';
 import { loopMessageContributesToProviderHistory } from '../provider/sanitize';
@@ -235,7 +235,7 @@ export class AgentLogStore {
 			const metadata = JSON.stringify({ kind: outcome.kind, failure, ...(responseModel ? { responseModel } : {}) });
 			// Summaries already fall back to the full chunks when the projection is absent.
 			this.storage.sql.exec('UPDATE inference_attempts SET outcome_json = ? WHERE id = ?',
-				fitsInline(metadata) ? metadata : JSON.stringify({ kind: outcome.kind, responseModel }), attemptId);
+				fitsInline(metadata, runtimeStoredValueByteLimit) ? metadata : JSON.stringify({ kind: outcome.kind, responseModel }), attemptId);
 			this.forgetAttempt(attemptId);
 		});
 	}

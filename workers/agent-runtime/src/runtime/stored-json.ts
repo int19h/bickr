@@ -1,4 +1,4 @@
-import { loopMessageLogChunkLength, runtimeStoredValueByteLimit } from '../constants';
+import { loopMessageLogChunkLength, runtimeStoredJsonInlineByteLimit } from '../constants';
 import type { RuntimeStorage } from './message-store';
 
 // Chunks belong to one parent value. Physical deletion or replacement removes
@@ -33,9 +33,9 @@ export function initializeStoredJson(sql: SqlStorage): void {
 	}
 }
 
-export function fitsInline(text: string): boolean {
-	return text.length <= loopMessageLogChunkLength ||
-		(text.length <= runtimeStoredValueByteLimit && new TextEncoder().encode(text).length <= runtimeStoredValueByteLimit);
+export function fitsInline(text: string, byteLimit: number): boolean {
+	return text.length * 3 <= byteLimit ||
+		(text.length <= byteLimit && new TextEncoder().encode(text).length <= byteLimit);
 }
 
 // Write the parent last so callers can still obtain its last_insert_rowid().
@@ -43,7 +43,7 @@ export function fitsInline(text: string): boolean {
 export function writeStoredJson(
 	storage: RuntimeStorage, text: string, summary: object, write: (stored: string) => void,
 ): void {
-	if (fitsInline(text)) return write(text);
+	if (fitsInline(text, runtimeStoredJsonInlineByteLimit)) return write(text);
 	storage.transactionSync(() => {
 		const runtimeChunks = crypto.randomUUID();
 		let count = 0;

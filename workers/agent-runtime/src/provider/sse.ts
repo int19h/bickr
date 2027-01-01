@@ -7,6 +7,7 @@ import {
 	providerResponseBodyMaxBytes,
 	providerFailureRawResponseMaxCharacters,
 	providerStreamIdleTimeoutMs,
+	providerStreamOutputTimeoutMs,
 } from '../constants';
 import {
 	ProviderEmptyResponseError,
@@ -247,7 +248,11 @@ function sseEventData(raw: string): string {
 		.join('\n');
 }
 
-export type SseReadOptions = { maxBytes?: number; maxEventBytes?: number; lastOutputAt?: () => number };
+export type SseReadOptions = {
+	maxBytes?: number;
+	maxEventBytes?: number;
+	outputDeadline?: { at: () => number; error: Error };
+};
 
 export async function* readSse(
 	stream: ReadableStream<Uint8Array>,
@@ -266,10 +271,13 @@ export async function* readSse(
 			if (signal?.aborted) {
 				throw new TickStoppedError();
 			}
-			// A comment or part of a frame can satisfy a read without advancing the visit.
-			const remaining = options.lastOutputAt ? idleTimeoutMs - (Date.now() - options.lastOutputAt()) : idleTimeoutMs;
-			if (remaining <= 0) throw new ProviderStreamIdleTimeoutError(idleTimeoutMs);
-			const { done, value } = await readStreamChunk(reader, remaining, () => new ProviderStreamIdleTimeoutError(idleTimeoutMs), signal);
+			// Each read gets a fresh transport budget. Only published output moves the visit deadline.
+			const deadline = options.outputDeadline;
+			const remaining = deadline ? deadline.at() - Date.now() : Infinity;
+			if (deadline && remaining <= 0) throw deadline.error;
+			const { done, value } = deadline && remaining <= idleTimeoutMs
+				? await readStreamChunk(reader, remaining, () => deadline.error, signal)
+				: await readStreamChunk(reader, idleTimeoutMs, () => new ProviderStreamIdleTimeoutError(idleTimeoutMs), signal);
 			if (signal?.aborted) {
 				throw new TickStoppedError();
 			}
@@ -451,6 +459,7 @@ export async function consumeProviderResponse(
 	signal: AbortSignal,
 	runtime: ProviderSseRuntime,
 	generationResponseId?: string,
+	dispatchedAt = Date.now(),
 ): Promise<ProviderResponse> {
 	let content = '';
 	let hasContentText = false;
@@ -465,13 +474,15 @@ export async function consumeProviderResponse(
 	let nativeFinishReason = '';
 	let rawResponse = '';
 	let skippedRawResponse = '';
-	let lastOutputAt = Date.now();
+	let lastOutputAt = dispatchedAt;
+	const outputTimeout = new ProviderStreamIdleTimeoutError(providerStreamOutputTimeoutMs);
+	const outputDeadline = { at: () => lastOutputAt + providerStreamOutputTimeoutMs, error: outputTimeout };
 	const publish = (delta: AgentLogStreamDelta) => {
 		lastOutputAt = Date.now();
 		runtime.broadcastProviderDelta(runId, streamSeq, delta);
 	};
 	try {
-		for await (const event of readSse(stream, signal, providerStreamIdleTimeoutMs, { lastOutputAt: () => lastOutputAt })) {
+		for await (const event of readSse(stream, signal, providerStreamIdleTimeoutMs, { outputDeadline })) {
 			runtime.throwIfStopped(runId, signal);
 			const rawPreviewCaptured = (!hasContentText && !reasoningStream.hasReadableText && reasoningStream.empty && toolCalls.size === 0);
 			if (rawPreviewCaptured) {
@@ -559,10 +570,9 @@ export async function consumeProviderResponse(
 		}
 		if (!completed) throw new ProviderStreamIncompleteError();
 	} catch (error) {
-		if (error instanceof ProviderStreamIdleTimeoutError) {
-			throw error;
-		}
-		if (error instanceof TickStoppedError || runtime.isAbortError(error) || error instanceof ProviderStreamIncompleteError) {
+		// The provider may still bill for generation at the output deadline. Use the
+		// interrupted-response path to keep the reply and usage without replaying it.
+		if (error === outputTimeout || error instanceof TickStoppedError || runtime.isAbortError(error) || error instanceof ProviderStreamIncompleteError) {
 			throw new ProviderResponseInterruptedError(
 				{
 					content,

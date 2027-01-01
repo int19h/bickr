@@ -66,6 +66,9 @@ export const providerBodyReadTimeoutMs = 60_000;
 
 export const providerStreamIdleTimeoutMs = 60_000;
 
+// Leave a minute to settle the interrupted response before the run watchdog.
+export const providerStreamOutputTimeoutMs = runInactivityMs - 60_000;
+
 export const providerResponseBodyMaxBytes = 2_000_000;
 
 export const providerFailureRawResponseMaxCharacters = 64_000;
@@ -236,6 +239,7 @@ export const providerTokenCalibrationRetentionCount = 100;
 export const runtimeStoredValueByteLimit = 384 * 1024;
 // Raw text uses at most three UTF-8 bytes per UTF-16 code unit.
 export const loopMessageLogChunkLength = runtimeStoredValueByteLimit / 3;
+export const runtimeStoredJsonInlineByteLimit = 4 * 1024 * 1024;
 
 /**
  * Owner-visible Loop diagnostics never contribute to provider history, so

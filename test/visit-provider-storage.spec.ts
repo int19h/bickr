@@ -1,15 +1,40 @@
 import { env, runInDurableObject } from 'cloudflare:test';
 import { expect, it } from 'vitest';
-import { providerResponseBodyMaxBytes } from '../workers/agent-runtime/src/constants';
+import { providerResponseBodyMaxBytes, runtimeStoredJsonInlineByteLimit } from '../workers/agent-runtime/src/constants';
 import { RuntimeEventsStore } from '../workers/agent-runtime/src/runtime/events';
 import { AgentLogStore } from '../workers/agent-runtime/src/runtime/agent-log-store';
 import { RuntimeMessageStore } from '../workers/agent-runtime/src/runtime/message-store';
 import { testResultContext } from '../workers/agent-runtime/src/runtime/result-render-context.test-support';
+import { attachToolResultView } from '../workers/agent-runtime/src/runtime/result-messages';
+import { failureResultView } from '../workers/agent-runtime/src/runtime/tool-result-views';
 import { createProviderSanitize } from '../workers/agent-runtime/src/provider/sanitize';
 import * as args from '../workers/agent-runtime/src/runtime/tool-args';
 import { runtimeRecord } from '../workers/agent-runtime/src/runtime/bot-runtime';
 
 const namespace = (env as unknown as { BOT_RUNTIME: DurableObjectNamespace }).BOT_RUNTIME;
+
+it('stores a tool result with two large inline columns in the same SQLite row', async () => {
+	await runInDurableObject(namespace.getByName('inline-row-size'), (_instance, state) => {
+		// Typed rows keep just the call ID in message_json. The ID comes from the
+		// bounded provider response, while normalization can enlarge the failure view.
+		const callId = 'x'.repeat(providerResponseBodyMaxBytes - 1_000);
+		const view = failureResultView({ ok: false, code: 'bad_request', toolName: 'follow_profile', message: 'Rejected', args: {} },
+			testResultContext.text, { message: { kind: 'literal', value: '' } });
+		view.message = { kind: 'literal', value: 'a'.repeat(runtimeStoredJsonInlineByteLimit - JSON.stringify(view).length) };
+		const messages = new RuntimeMessageStore(state.storage);
+		const row = messages.appendLoopMessage(testResultContext, 'run',
+			attachToolResultView({ role: 'tool', tool_call_id: callId }, view), 'tool_failure');
+		const sizes = state.storage.sql.exec<{ message_bytes: number; view_bytes: number }>(
+			`SELECT length(CAST(message_json AS BLOB)) AS message_bytes,
+			        length(CAST(tool_result_view_json AS BLOB)) AS view_bytes
+			 FROM loop_messages WHERE seq = ?`, row.seq,
+		).one();
+		expect(sizes.message_bytes).toBeGreaterThan(1_900_000);
+		expect(sizes.view_bytes).toBe(runtimeStoredJsonInlineByteLimit);
+		expect(sizes.message_bytes + sizes.view_bytes).toBeLessThan(8_000_000);
+		expect(messages.loopMessageRow(row.seq)?.tool_result_view_json === JSON.stringify(view)).toBe(true);
+	});
+}, 30000);
 
 it('recovers a staged interrupted response with overlapping legacy follow targets', async () => {
 	await runInDurableObject(namespace.getByName('size-probe'), (instance, state) => {

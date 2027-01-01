@@ -5226,11 +5226,16 @@ export class BotRuntime {
 			const attemptId = this.agentLogStore().startAttempt(requestId, body);
 
 			try {
+				let dispatchedAt = Date.now();
+				const onDispatch = this.providerProgressCallback(runId);
 				const streamResponse = providerStreamFetchResponse(await this.fetchProviderResponse(
-					requestSettings, endpoint, body, signal, this.providerProgressCallback(runId),
+					requestSettings, endpoint, body, signal, () => {
+						dispatchedAt = Date.now();
+						onDispatch?.();
+					},
 				));
 				const response = await this.consumeProviderResponse(
-					runId, streamSeq, streamResponse.stream, signal, streamResponse.responseId, streamResponse.transportStatus,
+					runId, streamSeq, streamResponse.stream, signal, streamResponse.responseId, streamResponse.transportStatus, dispatchedAt,
 				);
 				this.agentLogStore().recordAttribution(attemptId, inferenceAttribution);
 				if (response.usage) {
@@ -5628,6 +5633,7 @@ export class BotRuntime {
 		signal: AbortSignal,
 		generationResponseId?: string,
 		transportStatus?: number,
+		dispatchedAt?: number,
 	): Promise<ProviderResponse> {
 		return consumeProviderSseResponse(
 			runId,
@@ -5648,6 +5654,7 @@ export class BotRuntime {
 					this.broadcastProviderDelta(activeRunId, activeStreamSeq, payload),
 			},
 			generationResponseId,
+			dispatchedAt,
 		);
 	}
 

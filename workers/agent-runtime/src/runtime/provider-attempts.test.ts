@@ -7,7 +7,7 @@ import { RunLiveness, runInactivityMs, untilRunStopped } from './run-liveness';
 import { createRuntimeTestStorage } from './sqlite-test-helper';
 import { testResultContext } from './result-render-context.test-support';
 import { botText } from '../localization';
-import { providerRequestTimeoutMs, providerStreamIdleTimeoutMs } from '../constants';
+import { providerRequestTimeoutMs, providerStreamIdleTimeoutMs, providerStreamOutputTimeoutMs } from '../constants';
 import { providerCompactionSummaryProperty, toolDefinitionsForProviderRound } from '../prompt-and-tools';
 import { ProviderRoutingRetry } from '../provider/retry';
 import { runtimeErrorCause } from '../errors';
@@ -45,6 +45,32 @@ function rateLimit(generationTime: number, provider = 'Baidu', stream = false): 
 
 function loopSuccess(): Response {
 	return streamReply({ choices: [{ delta: { content: 'Recovered.' } }] });
+}
+
+function heartbeatStream(schedule: Array<[number, object | '[DONE]']> = [], onCancel?: () => void): Response {
+	const encoder = new TextEncoder();
+	let heartbeats: ReturnType<typeof setInterval>;
+	const sends: Array<ReturnType<typeof setTimeout>> = [];
+	return new Response(new ReadableStream<Uint8Array>({
+		start(stream) {
+			heartbeats = setInterval(() => stream.enqueue(encoder.encode(': heartbeat\n\n')), 15_000);
+			for (const [at, payload] of schedule) {
+				sends.push(setTimeout(() => {
+					const data = payload === '[DONE]' ? payload : JSON.stringify(payload);
+					stream.enqueue(encoder.encode(`data: ${data}\n\n`));
+					if (payload === '[DONE]') {
+						clearInterval(heartbeats);
+						stream.close();
+					}
+				}, at));
+			}
+		},
+		cancel() {
+			clearInterval(heartbeats);
+			for (const send of sends) clearTimeout(send);
+			onCancel?.();
+		},
+	}));
 }
 
 function compactReply(valid: boolean): object {
@@ -500,31 +526,108 @@ describe('watchdog with live dispatch progress', () => {
 		} finally { h.close(); }
 	});
 
-	it.each(['headers', 'heartbeats'] as const)('reports the attempt count after a 429 then silent %s', async mode => {
-		const cancel = vi.fn();
-		const h = await harness(attempt => {
-			if (attempt === 1) return new Response('Busy', { status: 429 });
-			if (mode === 'headers') return new Promise<Response>(() => {});
-			let timer: ReturnType<typeof setInterval>;
-			return new Response(new ReadableStream<Uint8Array>({
-				start(stream) { timer = setInterval(() => stream.enqueue(new TextEncoder().encode(': heartbeat\n\ndata: {}\n\n')), 25_000); },
-				cancel() { clearInterval(timer); cancel(); },
-			}));
-		});
+	it('reports the attempt count after a 429 then silent headers', async () => {
+		const h = await harness(attempt => attempt === 1 ? new Response('Busy', { status: 429 }) : new Promise<Response>(() => {}));
 		try {
 			const pending = h.loop(owner);
-			const timeoutMs = mode === 'headers' ? providerRequestTimeoutMs : providerStreamIdleTimeoutMs;
-			await vi.advanceTimersByTimeAsync(3_000 + timeoutMs - 1);
+			await vi.advanceTimersByTimeAsync(3_000 + providerRequestTimeoutMs);
 			expect(h.dispatches.map(d => d.at)).toEqual([0, 3_000]);
-			expect(cancel).not.toHaveBeenCalled();
-			await vi.advanceTimersByTimeAsync(1);
-			if (mode === 'heartbeats') expect(cancel).toHaveBeenCalledOnce();
 			expect(await pending).toMatchObject({
 				kind: 'provider_loop_request', attempts: 2,
-				originalError: { kind: mode === 'headers' ? 'provider_request_timeout' : 'provider_stream_idle_timeout', timeoutMs },
+				originalError: { kind: 'provider_request_timeout', timeoutMs: providerRequestTimeoutMs },
 			});
 			expect(h.events('tick_failed')).toEqual([]);
 			expect(h.alarmErrors).toEqual([]);
+		} finally { h.close(); }
+	});
+
+	it('retries after 60 seconds without bytes on a connected stream', async () => {
+		const cancel = vi.fn();
+		const h = await harness(attempt => attempt === 1 ? new Response(new ReadableStream({ cancel })) : loopSuccess());
+		try {
+			const pending = h.loop(owner);
+			await vi.advanceTimersByTimeAsync(providerStreamIdleTimeoutMs - 1);
+			expect(cancel).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1);
+			expect(cancel).toHaveBeenCalledOnce();
+			await vi.advanceTimersByTimeAsync(3_000);
+			expect(await pending).toMatchObject({ content: 'Recovered.' });
+			expect(h.dispatches.map(d => d.at)).toEqual([0, 63_000]);
+		} finally { h.close(); }
+	});
+
+	it.each([
+		{ named: false, firstTokenAt: 65_000, dispatchAt: 3_000 },
+		{ named: true, firstTokenAt: 122_000, dispatchAt: 0 },
+	])('accepts first output at $firstTokenAt ms after a 429 (named provider: $named)', async ({ named, firstTokenAt, dispatchAt }) => {
+		const h = await harness(attempt => attempt === 1
+			? named ? rateLimit(0) : new Response('Busy', { status: 429 })
+			: heartbeatStream([[firstTokenAt, { choices: [{ delta: { content: 'Recovered.' } }] }], [firstTokenAt, '[DONE]']]));
+		try {
+			const pending = h.loop(owner);
+			await vi.advanceTimersByTimeAsync(dispatchAt + firstTokenAt);
+			expect(await pending).toMatchObject({ content: 'Recovered.' });
+			expect(h.dispatches).toEqual([{ at: 0, provider: owner }, {
+				at: dispatchAt, provider: named ? { ...owner, ignore: ['Baidu'] } : owner,
+			}]);
+			expect(h.events('tick_failed')).toEqual([]);
+		} finally { h.close(); }
+	});
+
+	it('ends endless heartbeats at the output deadline measured from dispatch', async () => {
+		const cancel = vi.fn();
+		const h = await harness(async () => {
+			await new Promise(resolve => setTimeout(resolve, 50_000));
+			return heartbeatStream([], cancel);
+		});
+		try {
+			const pending = h.loop(owner);
+			await vi.advanceTimersByTimeAsync(providerStreamOutputTimeoutMs - 1);
+			expect(cancel).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1);
+			expect(cancel).toHaveBeenCalledOnce();
+			expect(await pending).toMatchObject({
+				name: 'ProviderResponseInterruptedError',
+				originalError: { kind: 'provider_stream_idle_timeout', timeoutMs: 240_000 },
+			});
+			expect(h.dispatches).toHaveLength(1);
+			expect(h.events('provider_retry')).toEqual([]);
+			expect(h.events('tick_failed')).toEqual([]);
+			expect(h.alarmErrors).toEqual([]);
+		} finally { h.close(); }
+	});
+
+	it('keeps reasoning and usage when output pauses until the renewed deadline', async () => {
+		const reasoningAt = 100_000;
+		const expiresAt = reasoningAt + providerStreamOutputTimeoutMs;
+		const cancel = vi.fn();
+		const h = await harness(() => heartbeatStream([
+			[reasoningAt, { choices: [{ delta: { reasoning: 'Started thinking.' } }] }],
+			[expiresAt - 10_000, { usage: { prompt_tokens: 20, completion_tokens: 4, total_tokens: 24 } }],
+		], cancel));
+		const bot = { id: 'bot', text, toolSettings: {}, tickSettings: { maxToolCallsPerTick: 1 } };
+		Object.assign(h.runtime, {
+			recordInferenceAttribution: () => undefined,
+			ensureProviderPromptWithinBudget: async () => ({
+				renderContext: testResultContext, allowedPromptTokens: 13_500, promptTokens: 100, requestMessages: messages,
+				providerTools: toolDefinitionsForProviderRound(text),
+			}),
+		});
+		try {
+			const pending = h.run(() => h.runtime.runProviderLoop(bot, settings, 'run', [], { mode: 'normal', signal: h.controller.signal }));
+			await vi.advanceTimersByTimeAsync(expiresAt - 1);
+			expect(cancel).not.toHaveBeenCalled();
+			await vi.advanceTimersByTimeAsync(1);
+			expect(cancel).toHaveBeenCalledOnce();
+			expect(runtimeErrorCause(await pending)).toEqual({ kind: 'provider_stream_idle_timeout', timeoutMs: 240_000 });
+			expect(h.dispatches).toHaveLength(1);
+			expect(h.events('provider_retry')).toEqual([]);
+			expect(h.events('tick_failed')).toEqual([]);
+			expect(h.events('reasoning_message')).toEqual([expect.objectContaining({ content: 'Started thinking.', status: 'interrupted' })]);
+			expect(h.runtime.state.storage.sql.exec('SELECT total_tokens FROM provider_usage').toArray()).toEqual([{ total_tokens: 24 }]);
+			const log = new AgentLogStore(h.runtime.state.storage);
+			const request = log.request(h.runtime.state.storage.sql.exec("SELECT id FROM inference_requests WHERE purpose = 'loop'").one().id);
+			expect(request.attempts[0]?.outcome).toMatchObject({ kind: 'interrupted', response: expect.stringContaining('Started thinking.') });
 		} finally { h.close(); }
 	});
 

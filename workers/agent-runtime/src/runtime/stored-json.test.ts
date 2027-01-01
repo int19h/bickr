@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { loopMessageLogChunkLength, runtimeStoredValueByteLimit } from '../constants';
+import { loopMessageLogChunkLength, runtimeStoredJsonInlineByteLimit, runtimeStoredValueByteLimit } from '../constants';
 import { AgentLogStore } from './agent-log-store';
 import { BotRuntime } from './bot-runtime';
 import { RuntimeEventsStore } from './events';
@@ -14,10 +14,24 @@ describe('large runtime JSON', () => {
 	beforeEach(() => { storage = createRuntimeTestStorage(); });
 	afterEach(() => storage.database.close());
 
-	const large = '界'.repeat(loopMessageLogChunkLength - '{"content":"'.length - 1) + '😀'.repeat(10_000);
+	const large = '界'.repeat(loopMessageLogChunkLength - '{"content":"'.length - 1) + '😀'.repeat(runtimeStoredJsonInlineByteLimit / 4);
 	const counts = () => storage.sql.exec<{ parents: number; largest: number }>(
 		'SELECT count(DISTINCT value_id) AS parents, max(length(CAST(text AS BLOB))) AS largest FROM runtime_json_chunks',
 	).one();
+
+	it('keeps exactly 4 MiB of UTF-8 inline and splits a value one byte larger', () => {
+		const events = new RuntimeEventsStore(storage);
+		const overhead = '{"content":""}'.length;
+		const emojiCount = Math.floor((runtimeStoredJsonInlineByteLimit - overhead) / 4);
+		const content = '😀'.repeat(emojiCount) + 'a'.repeat(runtimeStoredJsonInlineByteLimit - overhead - 4 * emojiCount);
+		const event = events.appendEvent('run', 'assistant_message', { content });
+		const readRaw = () => storage.sql.exec<{ payload_json: string }>('SELECT payload_json FROM events WHERE seq = ?', event.seq).one().payload_json;
+		expect(counts().parents).toBe(0);
+		expect(JSON.parse(readRaw()).content === content).toBe(true);
+		events.replaceEventPayload(event, { content: `${content}a` });
+		expect(counts().parents).toBe(1);
+		expect(events.eventsAfter(0)[0]?.payload).toEqual({ content: `${content}a` });
+	});
 
 	it('round trips split Unicode and removes only replaced or deleted values', () => {
 		const events = new RuntimeEventsStore(storage);
