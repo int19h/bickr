@@ -130,28 +130,6 @@ type TerminalTransitionRaceHarness = {
 };
 
 describe("Tick flow", () => {
-	it('saves included stored notification IDs with the actual input message group', async () => {
-		const cookie = await authCookie();
-		await seedWorld(cookie);
-		const profile = await createBotForTest(cookie, 'receipt-input');
-		const bot = await botById(testEnv.BICKR_KV, testEnv.BICKR_D1, profile.id);
-		await withRuntimeSqliteForTest(async state => {
-			const runtime = withTestRunLiveness(Object.assign(Object.create(BotRuntime.prototype), {
-				state, env: { BICKR_D1: testEnv.BICKR_D1, BICKR_KV: testEnv.BICKR_KV },
-				activeLoopMessageRows: () => [], legacyProfileUsernamesInActiveContext: () => new Set(),
-				resultContextScope: async () => ({}),
-				appendNotificationSyntheticContext: async (_bot: unknown, runId: string, _notifications: unknown, _profiles: unknown, _scope: unknown, collect: (entries: unknown[]) => void) => {
-					collect([{ runId, origin: 'synthetic_context', message: { role: 'user', content: 'one included notification' } }]);
-					return ['included'];
-				},
-			}));
-			await (runtime as any).buildMessages({ ...bot, text: englishInstructions }, { notifications: [], injections: [], spotlightContexts: [], ping: false }, 'receipt-run',
-				{ seq: 1, createdAt: '2026-05-01T00:15:00.000Z' }, { notifications: [{ id: 'included' }, { id: 'omitted' }], notificationSeenItemsById: { included: [{ type: 'thread', id: 'thread' }] } });
-			const row = state.storage.sql.exec<{ value_json: string }>("SELECT value_json FROM runtime_state WHERE key = 'stored_notification_delivery_v1'").toArray()[0];
-			expect(JSON.parse(row!.value_json)).toMatchObject({ botId: bot.id, runId: 'receipt-run', ids: ['included'], seenItems: [{ type: 'thread', id: 'thread' }] });
-			expect(state.storage.sql.exec("SELECT seq FROM loop_messages WHERE message_json LIKE '%one included notification%'").toArray()).toHaveLength(1);
-		});
-	});
 	it("completes a keyless local-simulation tick by replying through the coordinator", async () => {
 		const cookie = await authCookie();
 		await seedWorld(cookie);

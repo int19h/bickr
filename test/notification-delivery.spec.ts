@@ -7,7 +7,6 @@ import {
 	listPendingNotifications,
 	testEnv,
 } from "./helpers/index-harness";
-import { deleteDeliveredNotificationIds } from '@bickr/shared/social';
 
 const botId = "bot_delivery";
 const now = "2026-08-17T12:00:00.000Z";
@@ -233,16 +232,6 @@ describe("ghost notification self-heal", () => {
 });
 
 describe("delete-on-delivery", () => {
-	it("settles saved IDs idempotently without deleting another participant's row", async () => {
-		await insertNotification({ id: 'ntf_ours', type: 'reply', createdAt: now });
-		await insertNotification({ id: 'ntf_other', type: 'reply', createdAt: now, botId: 'other' });
-		await deleteDeliveredNotificationIds(testEnv.BICKR_KV, testEnv.BICKR_D1, botId, ['ntf_ours', 'ntf_other']);
-		await deleteDeliveredNotificationIds(testEnv.BICKR_KV, testEnv.BICKR_D1, botId, ['ntf_ours', 'ntf_other']);
-		expect(await testEnv.BICKR_D1.prepare('SELECT bot_id FROM notifications WHERE notification_id = ?').bind('ntf_other').first()).toEqual({ bot_id: 'other' });
-		expect(await testEnv.BICKR_D1.prepare('SELECT bot_id FROM notifications WHERE notification_id = ?').bind('ntf_ours').first()).toBeNull();
-		expect(await testEnv.BICKR_KV.get(kvKeys.notification(botId, 'ntf_ours'))).toBeNull();
-		expect(await testEnv.BICKR_KV.get(kvKeys.notification('other', 'ntf_other'))).not.toBeNull();
-	});
 	it("removes delivered notifications from both stores and leaves the rest pending", async () => {
 		await insertNotification({ id: "ntf_reply", type: "reply", createdAt: minutesBefore(now, 5) });
 		await insertNotification({ id: "ntf_vote", type: "vote", createdAt: minutesBefore(now, 4) });

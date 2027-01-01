@@ -127,7 +127,7 @@ import {
 	botProfileRelationshipSummaries,
 	botPublicProfilesByHandles,
 	buildNotificationForumContext,
-	deleteDeliveredNotificationIds,
+	deleteDeliveredNotifications,
 	listHotThreads,
 	listPendingNotifications,
 	preparePendingNotificationDelivery,
@@ -9514,9 +9514,9 @@ export class BotRuntime {
 
 	private async settleStoredNotificationDelivery(delivery: RuntimeStoredNotificationDelivery, signal?: AbortSignal, db: D1DatabaseLike = this.env.BICKR_D1, kv: KVNamespaceLike = this.env.BICKR_KV): Promise<void> {
 		await delivery.settle(async (receipt, activeSignal) => {
-			await markBotSeenContent(db, receipt.botId, receipt.seenItems, 'notification', receipt.runId, receipt.seenAt, activeSignal, true);
+			await markBotSeenContent(db, receipt.botId, receipt.seenItems, 'notification', receipt.runId, receipt.seenAt, activeSignal);
 			activeSignal?.throwIfAborted();
-			await deleteDeliveredNotificationIds(kv, db, receipt.botId, receipt.ids);
+			await deleteDeliveredNotifications(kv, db, receipt.ids.map(id => ({ id, botId: receipt.botId })));
 		}, signal);
 	}
 
@@ -9914,8 +9914,7 @@ export async function buildRuntimeLoopInput(
 		if (sourceSeenItem) {
 			notificationSeenItems.set(`${sourceSeenItem.type}:${sourceSeenItem.id}`, sourceSeenItem);
 		}
-		const event = storedNotificationEvent(notification.event) ?? legacyNotificationEvent(notification, forumContext);
-		if (event.id !== notification.id) throw new Error('Notification event ID does not match its document ID.');
+		const event = { ...(storedNotificationEvent(notification.event) ?? legacyNotificationEvent(notification, forumContext)), id: notification.id };
 		if (providerNotificationEventVisibleForBot(event, botId)) {
 			messages.push(event);
 			notificationSeenItemsById[event.id] = [...notificationSeenItems.values()];

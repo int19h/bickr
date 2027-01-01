@@ -76,9 +76,9 @@ it('replays a saved input through the runtime settlement after D1 is busy', asyn
 		() => delivery.commit({ ...receipt, seenItems: [] }));
 	let busy = true;
 	const rows = new Set(receipt.ids);
-	const db = { prepare: () => ({ bind: (_bot: string, json: string) => ({ run: async () => {
+	const db = { prepare: () => ({ bind: (...ids: string[]) => ({ run: async () => {
 		if (busy) throw new Error('D1 busy');
-		for (const id of JSON.parse(json) as string[]) rows.delete(id);
+		for (const id of ids) rows.delete(id);
 		return { success: true };
 	} }) }) };
 	const deleted: string[] = [];

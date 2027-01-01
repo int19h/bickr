@@ -1,7 +1,7 @@
 /// <reference types="node" />
 import { DatabaseSync, type SQLInputValue } from 'node:sqlite';
 import { describe, expect, it } from 'vitest';
-import { markBotSeenContent, SeenContentMaintenanceHeldError, type SeenContentItem } from '@bickr/shared/social';
+import { markBotSeenContent, type SeenContentItem } from '@bickr/shared/social';
 import type { D1DatabaseLike, D1PreparedStatementLike } from '@bickr/shared/storage';
 
 function database() {
@@ -67,23 +67,6 @@ it('keeps the newest row when a timed-out older write finishes late', async () =
  await markBotSeenContent(db, 'bot', items(1), 'read', 'much-older', '2025-12-01T00:00:00.000Z');
  expect(sql.prepare('SELECT * FROM bot_seen_content').get()).toMatchObject({ last_seen_at: '2026-01-02T00:00:00.000Z', source_id: 'newer' });
  sql.close();
-});
-
-it('reports a maintenance-held seen write when settlement requires confirmation', async () => {
-	const { sql, db } = database();
-	// This fixture models the D1 batch response for the write and gate query.
-	const transactionalDb: D1DatabaseLike = { ...db, batch: async statements => {
-		const written = await statements[0]!.run();
-		const gate = await statements[1]!.all();
-		return [written, gate];
-	} };
-	sql.exec('UPDATE maintenance_control SET enabled = 1 WHERE id = 1');
-	await expect(markBotSeenContent(transactionalDb, 'bot', items(1), 'notification', 'run', '2026-01-01', undefined, true)).rejects.toBeInstanceOf(SeenContentMaintenanceHeldError);
-	expect(sql.prepare('SELECT count(*) AS count FROM bot_seen_content').get()).toMatchObject({ count: 0 });
-	sql.exec('UPDATE maintenance_control SET enabled = 0 WHERE id = 1');
-	await markBotSeenContent(transactionalDb, 'bot', items(1), 'notification', 'run', '2026-01-01', undefined, true);
-	expect(sql.prepare('SELECT count(*) AS count FROM bot_seen_content').get()).toMatchObject({ count: 1 });
-	sql.close();
 });
 
 it('leaves a row seen again within the refresh interval unwritten and refreshes it after', async () => {

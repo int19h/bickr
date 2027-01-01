@@ -1,4 +1,4 @@
-import { batchWhileMaintenanceOff, maintenanceOffSql } from './maintenance';
+import { maintenanceOffSql } from './maintenance';
 import { commentForest, commentParentPath, indexCommentLinks } from './comment-path';
 import {
 	buildBoundedSourceCtes,
@@ -5978,10 +5978,6 @@ export type SeenContentItem = {
 	id: string;
 };
 
-export class SeenContentMaintenanceHeldError extends Error {
-	constructor() { super('Seen content write was held by maintenance.'); }
-}
-
 export type ForumContextResult = {
 	worldId: string;
 	worldHandle: string;
@@ -6002,7 +5998,6 @@ export async function markBotSeenContent(
 	sourceId?: string,
 	now = new Date().toISOString(),
 	signal?: AbortSignal,
-	requireSettled = false,
 ): Promise<void> {
 	const unique = new Map<string, SeenContentItem>();
 	for (const item of items) {
@@ -6034,7 +6029,7 @@ export async function markBotSeenContent(
 	const flush = async (): Promise<void> => {
 		signal?.throwIfAborted();
 		if (batch.length === 0) return;
-		const statement = db.prepare(
+		await db.prepare(
 			`INSERT INTO bot_seen_content (
 				bot_id, object_type, object_id, seen_via, first_seen_at, last_seen_at, source_id
 			) SELECT ?1, json_extract(value, '$.type'), json_extract(value, '$.id'), ?2, ?3, ?3, ?4
@@ -6045,12 +6040,7 @@ export async function markBotSeenContent(
 				last_seen_at = max(bot_seen_content.last_seen_at, excluded.last_seen_at),
 				source_id = CASE WHEN excluded.last_seen_at >= bot_seen_content.last_seen_at THEN excluded.source_id ELSE bot_seen_content.source_id END
 			WHERE bot_seen_content.last_seen_at < ?6`,
-		).bind(botId, seenVia, now, sourceId ?? null, `[${batch.join(',')}]`, refreshBefore);
-		if (requireSettled) {
-			if (await batchWhileMaintenanceOff(db, [statement]) === 'held_by_maintenance') throw new SeenContentMaintenanceHeldError();
-		} else {
-			await statement.run();
-		}
+		).bind(botId, seenVia, now, sourceId ?? null, `[${batch.join(',')}]`, refreshBefore).run();
 		batch = [];
 		bytes = 2;
 	};
@@ -7172,7 +7162,7 @@ async function deleteGhostNotificationRows(
 export async function deleteDeliveredNotifications(
 	kv: KVNamespaceLike,
 	db: D1DatabaseLike,
-	notifications: NotificationDocument[],
+	notifications: { id: string; botId: string }[],
 ): Promise<void> {
 	if (notifications.length === 0) {
 		return;
@@ -7183,20 +7173,6 @@ export async function deleteDeliveredNotifications(
 		notifications.map((notification) => ({ id: notification.id, botId: notification.botId })),
 		notificationPruneKvDeleteChunkSize,
 	);
-}
-
-/** Delete only this participant's saved delivery IDs, then clean their KV mirrors. */
-export async function deleteDeliveredNotificationIds(
-	kv: KVNamespaceLike,
-	db: D1DatabaseLike,
-	botId: string,
-	ids: readonly string[],
-): Promise<void> {
-	if (!ids.length) return;
-	// Seek the bounded ID list; otherwise production plans scan all pending rows.
-	await db.prepare(`DELETE FROM notifications INDEXED BY sqlite_autoindex_notifications_1 WHERE bot_id = ? AND status = 'pending'
-		AND notification_id IN (SELECT value FROM json_each(?))`).bind(botId, JSON.stringify(ids)).run();
-	await deleteNotificationKvDocuments(kv, ids.map(id => ({ id, botId })), notificationPruneKvDeleteChunkSize);
 }
 
 /** Default page size of {@link listOwnedBotPendingNotifications}. */
