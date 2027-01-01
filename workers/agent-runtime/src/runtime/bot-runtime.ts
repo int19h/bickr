@@ -1874,7 +1874,6 @@ CREATE TABLE IF NOT EXISTS provider_usage (
 	central_name_pending INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS provider_usage_created_at ON provider_usage (created_at);
-CREATE INDEX IF NOT EXISTS provider_usage_model_context ON provider_usage (model, context_window_tokens, created_at);
 CREATE TABLE IF NOT EXISTS provider_token_calibration_samples (
 	id INTEGER PRIMARY KEY AUTOINCREMENT,
 	run_id TEXT NOT NULL,
@@ -1933,6 +1932,8 @@ CREATE TABLE IF NOT EXISTS loop_messages (
 	created_at TEXT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS loop_messages_active ON loop_messages (compacted_by, position, seq);
+-- Appends find the maximum position across active, archived, and deleted messages.
+CREATE INDEX IF NOT EXISTS loop_messages_position ON loop_messages (position);
 CREATE INDEX IF NOT EXISTS loop_messages_run ON loop_messages (run_id, seq);
 -- Owner-visible non-history diagnostics are physically capped by RuntimeMessageStore at append time.
 CREATE INDEX IF NOT EXISTS loop_messages_diagnostic_retention ON loop_messages (origin, seq DESC);
@@ -1950,6 +1951,8 @@ CREATE TABLE IF NOT EXISTS loop_message_logs (
 );
 CREATE INDEX IF NOT EXISTS loop_message_logs_message ON loop_message_logs (message_seq, id);
 CREATE INDEX IF NOT EXISTS loop_message_logs_kind ON loop_message_logs (kind, id);
+-- Deleting a delta base needs only the logs that reference it.
+CREATE INDEX IF NOT EXISTS loop_message_logs_base ON loop_message_logs (base_log_id) WHERE base_log_id IS NOT NULL;
 CREATE TABLE IF NOT EXISTS loop_message_log_chunks (
 	log_id INTEGER NOT NULL,
 	chunk_index INTEGER NOT NULL,
@@ -2278,6 +2281,7 @@ export class BotRuntime {
 		this.state.storage.sql.exec(
 			`CREATE INDEX IF NOT EXISTS provider_usage_central_name_pending ON provider_usage (id) WHERE central_name_pending = 1`,
 		);
+		this.state.storage.sql.exec('DROP INDEX IF EXISTS provider_usage_model_context');
 	}
 
 	private ensureInferenceSubmissionColumns(): void {
