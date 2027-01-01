@@ -166,6 +166,7 @@ it.each(['busy on next visit', 'owner marks read'] as const)('settles an outstan
 			state.storage.sql.exec("INSERT INTO runtime_state (key, value_json) VALUES ('follower_activity_scan_after_v1', ?) ON CONFLICT(key) DO UPDATE SET value_json = excluded.value_json", JSON.stringify('saved-position'));
 		});
 		const second = await recordVisit(botId, [], { faults: [refusal] });
+		expect(second.outcome.run.status).toBe('completed');
 		expect(second.outcome.runtimeState.stored_notification_delivery_v1).toEqual(saved);
 		expect(second.outcome.runtimeState.follower_activity_scan_after_v1).toBe('saved-position');
 	} else {
