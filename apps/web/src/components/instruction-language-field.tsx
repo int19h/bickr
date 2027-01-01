@@ -10,7 +10,7 @@ export function InstructionLanguageField({ value, onChange, linkedClone }: {
 	const inputId = useId();
 	const helpId = `${inputId}-help`;
 	return (
-		<Field htmlFor={inputId} label="Instructions language">
+		<Field editField="instructionLanguage" htmlFor={inputId} label="Instructions language">
 			<select id={inputId} aria-describedby={helpId} className="input" value={value.kind === "fixed" ? value.locale : value.kind} onChange={(event) => {
 				const selected = event.target.value;
 				if (selected === "auto") onChange({ kind: "auto" });

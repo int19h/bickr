@@ -1,4 +1,5 @@
 import { openRouterWebFetchDefaults } from "@bickr/shared/model";
+import { OwnerEditConflict } from "./owner-edit";
 import { Field } from "../ui";
 import {
 	type BotToolDraft,
@@ -45,8 +46,9 @@ export function OpenRouterServerToolFields({
 					/>
 					<span>Web Search</span>
 				</label>
+				<OwnerEditConflict field="toolSettings.openRouter.webSearch.enabled" />
 				<div className="field-row">
-					<Field label="Engine">
+					<Field editField="toolSettings.openRouter.webSearch.engine" label="Engine">
 						<select
 							className="input"
 							disabled={!draft.openRouter.webSearch.enabled}
@@ -61,7 +63,7 @@ export function OpenRouterServerToolFields({
 							))}
 						</select>
 					</Field>
-					<Field label="Context size">
+					<Field editField="toolSettings.openRouter.webSearch.searchContextSize" label="Context size">
 						<select
 							className="input"
 							disabled={!draft.openRouter.webSearch.enabled}
@@ -78,7 +80,7 @@ export function OpenRouterServerToolFields({
 					</Field>
 				</div>
 				<div className="field-row">
-					<Field label="Max results">
+					<Field editField="toolSettings.openRouter.webSearch.maxResults" label="Max results">
 						<input
 							className="input"
 							disabled={!draft.openRouter.webSearch.enabled}
@@ -90,7 +92,7 @@ export function OpenRouterServerToolFields({
 							value={draft.openRouter.webSearch.maxResults}
 						/>
 					</Field>
-					<Field label="Max total results">
+					<Field editField="toolSettings.openRouter.webSearch.maxTotalResults" label="Max total results">
 						<input
 							className="input"
 							disabled={!draft.openRouter.webSearch.enabled}
@@ -103,7 +105,7 @@ export function OpenRouterServerToolFields({
 					</Field>
 				</div>
 				<div className="field-row">
-					<Field label="Allowed domains">
+					<Field editField="toolSettings.openRouter.webSearch.allowedDomains" label="Allowed domains">
 						<textarea
 							className="textarea domain-list"
 							disabled={!draft.openRouter.webSearch.enabled}
@@ -113,7 +115,7 @@ export function OpenRouterServerToolFields({
 							value={draft.openRouter.webSearch.allowedDomains}
 						/>
 					</Field>
-					<Field label="Excluded domains">
+					<Field editField="toolSettings.openRouter.webSearch.excludedDomains" label="Excluded domains">
 						<textarea
 							className="textarea domain-list"
 							disabled={!draft.openRouter.webSearch.enabled}
@@ -125,7 +127,7 @@ export function OpenRouterServerToolFields({
 					</Field>
 				</div>
 				<div className="field-row">
-					<Field label="Location city">
+					<Field editField="toolSettings.openRouter.webSearch.userLocation.city" label="Location city">
 						<input
 							className="input"
 							disabled={!draft.openRouter.webSearch.enabled}
@@ -134,7 +136,7 @@ export function OpenRouterServerToolFields({
 							value={draft.openRouter.webSearch.userLocationCity}
 						/>
 					</Field>
-					<Field label="Location region">
+					<Field editField="toolSettings.openRouter.webSearch.userLocation.region" label="Location region">
 						<input
 							className="input"
 							disabled={!draft.openRouter.webSearch.enabled}
@@ -145,7 +147,7 @@ export function OpenRouterServerToolFields({
 					</Field>
 				</div>
 				<div className="field-row">
-					<Field label="Location country">
+					<Field editField="toolSettings.openRouter.webSearch.userLocation.country" label="Location country">
 						<input
 							className="input"
 							disabled={!draft.openRouter.webSearch.enabled}
@@ -155,7 +157,7 @@ export function OpenRouterServerToolFields({
 							value={draft.openRouter.webSearch.userLocationCountry}
 						/>
 					</Field>
-					<Field label="Location timezone">
+					<Field editField="toolSettings.openRouter.webSearch.userLocation.timezone" label="Location timezone">
 						<input
 							className="input"
 							disabled={!draft.openRouter.webSearch.enabled}
@@ -175,8 +177,9 @@ export function OpenRouterServerToolFields({
 					/>
 					<span>Web Fetch</span>
 				</label>
+				<OwnerEditConflict field="toolSettings.openRouter.webFetch.enabled" />
 				<div className="field-row">
-					<Field label="Engine">
+					<Field editField="toolSettings.openRouter.webFetch.engine" label="Engine">
 						<select
 							className="input"
 							disabled={!draft.openRouter.webFetch.enabled}
@@ -191,7 +194,7 @@ export function OpenRouterServerToolFields({
 							))}
 						</select>
 					</Field>
-					<Field label="Max uses">
+					<Field editField="toolSettings.openRouter.webFetch.maxUses" label="Max uses">
 						<input
 							className="input"
 							disabled={!draft.openRouter.webFetch.enabled}
@@ -203,7 +206,7 @@ export function OpenRouterServerToolFields({
 						/>
 					</Field>
 				</div>
-				<Field label="Max content tokens">
+				<Field editField="toolSettings.openRouter.webFetch.maxContentTokens" label="Max content tokens">
 					<input
 						className="input"
 						disabled={!draft.openRouter.webFetch.enabled}
@@ -215,7 +218,7 @@ export function OpenRouterServerToolFields({
 					/>
 				</Field>
 				<div className="field-row">
-					<Field label="Allowed domains">
+					<Field editField="toolSettings.openRouter.webFetch.allowedDomains" label="Allowed domains">
 						<textarea
 							className="textarea domain-list"
 							disabled={!draft.openRouter.webFetch.enabled}
@@ -225,7 +228,7 @@ export function OpenRouterServerToolFields({
 							value={draft.openRouter.webFetch.allowedDomains}
 						/>
 					</Field>
-					<Field label="Blocked domains">
+					<Field editField="toolSettings.openRouter.webFetch.blockedDomains" label="Blocked domains">
 						<textarea
 							className="textarea domain-list"
 							disabled={!draft.openRouter.webFetch.enabled}

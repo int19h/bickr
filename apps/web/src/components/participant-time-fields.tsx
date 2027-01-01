@@ -1,5 +1,6 @@
 import { isParticipantTimezone } from "@bickr/shared/participant-time";
 import type { ParticipantTimeSettings } from "@bickr/shared/model";
+import { OwnerEditConflict } from "./owner-edit";
 import { Field } from "../ui";
 
 export function ParticipantTimeFields({ value, onChange }: {
@@ -17,7 +18,8 @@ export function ParticipantTimeFields({ value, onChange }: {
 				/>
 				Absolute time
 			</label>
-			<Field
+			<OwnerEditConflict field="timeSettings.mode" />
+			<Field editField="timeSettings.timezone"
 				label="Timezone"
 				help={validTimezone ? "IANA timezone name, such as America/Los_Angeles." : "Enter a valid IANA timezone name."}
 			>

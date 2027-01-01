@@ -516,7 +516,7 @@ describe("Section 12.9: Activity continuation, generation guards, and deep-link 
 					onStartBot={() => {}}
 					onToggleSubscription={async () => {}}
 					onUpdateBotGroupTitle={async () => true}
-					onUpdateForum={async () => true}
+					onUpdateForum={async () => null}
 					subscribed={false}
 					tab="activity"
 					world={world}

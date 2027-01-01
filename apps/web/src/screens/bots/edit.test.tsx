@@ -60,7 +60,7 @@ function render(target = bot()): string {
 			onBack={() => undefined}
 			onDelete={async () => true}
 			onRelinkClone={async () => true}
-			onSave={async () => true}
+			onSave={async () => null}
 			onUnlinkClone={async () => true}
 			personalForum={null}
 			personalForumsLoaded

@@ -1,3 +1,5 @@
+import { isOwnerEdit, type OwnerEdit } from "@bickr/shared/owner-edit";
+import { OwnerEditSaveError, ownerEditResponse } from "./components/owner-edit";
 import { DiscordInvite } from "./components/discord-invite";
 import {
 	localizedText,
@@ -30,7 +32,6 @@ import {
 	type ThreadDocument,
 	type ThreadSummary,
 	type UpdateBotInput,
-	type UpdateForumInput,
 	type UpdateUserProfileInput,
 	type UpdateWorldInput,
 	type UserProfile,
@@ -150,6 +151,7 @@ import {
 	useToasts,
 } from "./ui";
 import { runApiAction } from "./use-api";
+import type { ApiResult } from "./api";
 import { useRequestIdentity } from "./use-request-identity";
 import { groupListRows, ownerListDenied, participantListFailure, worldListRequests, type ParticipantGroup, type ParticipantListRead } from "./participant-list-read";
 import { botTickStartConcurrency, mapWithConcurrency } from "./bounded-concurrency";
@@ -2287,6 +2289,10 @@ function App() {
 		});
 	}
 
+	function updateResponse<T>(input: object, request: () => Promise<ApiResult<T>>) {
+		return isOwnerEdit(input) ? ownerEditResponse(request()) : runApiAction(throwApiError, request);
+	}
+
 	async function submit(action: () => Promise<string | void>): Promise<boolean> {
 		setBusy(true);
 		try {
@@ -2294,6 +2300,7 @@ function App() {
 			if (message) pushToast(message, "success");
 			return true;
 		} catch (error) {
+			if (error instanceof OwnerEditSaveError) throw error;
 			reportError(error instanceof Error ? error.message : "Request failed.");
 			return false;
 		} finally {
@@ -2318,18 +2325,19 @@ function App() {
 		});
 	}
 
-	async function updateWorld(worldHandle: string, input: UpdateWorldInput): Promise<WorldSummary | null> {
+	async function updateWorld(worldHandle: string, input: UpdateWorldInput | OwnerEdit): Promise<WorldSummary | null> {
 		if (!profileReadyFor("editing worlds")) {
 			return null;
 		}
 		let savedResult: WorldSummary | null = null;
 		const ok = await submit(async () => {
-			const result = await runApiAction(throwApiError, () => api<{ world: WorldSummary }>(`/api/worlds/${encodeURIComponent(worldHandle)}`, {
+			const result = await updateResponse(input, () => api<{ world: WorldSummary }>(`/api/worlds/${encodeURIComponent(worldHandle)}`, {
 				method: "PATCH",
 				body: input,
 			}));
 			if (viewerGeneration !== viewerGenerationRef.current) return "";
 			const savedWorld = result.data.world;
+			if (isOwnerEdit(input) && savedWorld.id !== input.id) return "";
 			savedResult = savedWorld;
 			const renamed = savedWorld.handle !== worldHandle;
 			applySavedWorld(savedWorld, worldHandle);
@@ -2444,12 +2452,13 @@ function App() {
 			: live.worldHandle === forum.worldHandle && live.forumHandle === forum.handle;
 	}
 
-	async function updateForum(forum: ForumSummary, input: UpdateForumInput): Promise<boolean> {
+	async function updateForum(forum: ForumSummary, input: OwnerEdit): Promise<ForumSummary | null> {
 		if (!profileReadyFor("editing forums")) {
-			return false;
+			return null;
 		}
-		return submit(async () => {
-			const result = await runApiAction(throwApiError, () => api<{ forum: ForumSummary }>(
+		let saved: ForumSummary | null = null;
+		const ok = await submit(async () => {
+			const result = await ownerEditResponse(api<{ forum: ForumSummary }>(
 				`/api/worlds/${encodeURIComponent(forum.worldHandle)}/forums/${encodeURIComponent(forum.handle)}`,
 				{
 					method: "PATCH",
@@ -2457,6 +2466,14 @@ function App() {
 				},
 			));
 			const savedForum = result.data.forum;
+			if (viewerGeneration !== viewerGenerationRef.current || savedForum.id !== forum.id) return "";
+			const currentForum = forumsByWorldRef.current[forum.worldHandle]?.find(item => item.id === forum.id);
+			if (currentForum && (currentForum.updatedAt > savedForum.updatedAt ||
+				(currentForum.updatedAt === savedForum.updatedAt && currentForum.handle !== forum.handle && savedForum.handle === forum.handle))) {
+				saved = currentForum;
+				return "";
+			}
+			saved = savedForum;
 			const renamed = savedForum.handle !== forum.handle;
 			const renameCurrentView = renamed && liveViewDependsOnForum(forum);
 			setForumsByWorld((current) => ({
@@ -2487,6 +2504,7 @@ function App() {
 			}
 			return `Saved forum ${savedForum.handle}.`;
 		});
+		return ok ? saved : null;
 	}
 
 	async function deleteForum(forum: ForumSummary): Promise<boolean> {
@@ -2768,7 +2786,7 @@ function App() {
 
 	async function updateBot(
 		botId: string,
-		draft: UpdateBotInput,
+		draft: UpdateBotInput | OwnerEdit,
 		options: { outcome?: (savedBot: BotSummary) => string } = {},
 	): Promise<BotSummary | null> {
 		if (!profileReadyFor("editing bots")) {
@@ -2784,7 +2802,7 @@ function App() {
 			:	null;
 		let savedResult: BotSummary | null = null;
 		const ok = await submit(async () => {
-			const result = await runApiAction(throwApiError, () => api<BotMutationResponse>(`/api/me/bots/${encodeURIComponent(botId)}`, {
+			const result = await updateResponse(draft, () => api<BotMutationResponse>(`/api/me/bots/${encodeURIComponent(botId)}`, {
 				method: "PATCH",
 				body: draft,
 			}));
@@ -2926,13 +2944,14 @@ function App() {
 		}));
 	}
 
-	async function updateProfile(draft: UpdateUserProfileInput): Promise<UserProfile | null> {
+	async function updateProfile(draft: OwnerEdit | UpdateUserProfileInput): Promise<UserProfile | null> {
 		let saved: UserProfile | null = null;
 		const ok = await submit(async () => {
-			const result = await runApiAction(throwApiError, () => api<UserMutationResponse>("/api/me/profile", {
+			const result = await updateResponse(draft, () => api<UserMutationResponse>("/api/me/profile", {
 				method: "PATCH",
 				body: draft,
 			}));
+			if (viewerGeneration !== viewerGenerationRef.current || (isOwnerEdit(draft) && result.data.profile.id !== draft.id)) return "";
 			saved = result.data.profile;
 			applySavedUserProfile(result.data.profile);
 			return "Saved profile.";
@@ -3373,7 +3392,7 @@ function App() {
 					)}
 					{route === "world-edit" && activeWorld && (
 						<WorldEditPage
-							key={`${currentUser?.id ?? "anon"}:${activeWorld.id}:${activeWorld.createdByUserId === currentUser?.id ? "owner" : "readonly"}`}
+							key={`${viewerGeneration}:${activeWorld.id}:${activeWorld.createdByUserId === currentUser?.id ? "owner" : "readonly"}`}
 							busy={busy}
 							onBack={() => navigate({ route: "world", worldHandle: activeWorld.handle })}
 							onSave={(input) => updateWorld(activeWorld.handle, input)}
@@ -3699,6 +3718,7 @@ function App() {
 					{route === "profile" && (
 						currentUser ?
 							<ProfileScreen
+								key={viewerGeneration}
 								busy={busy}
 								onAuthIdentityUnlink={unlinkAuthIdentity}
 								onAvatarUpdated={applySavedUserProfile}

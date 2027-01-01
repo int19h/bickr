@@ -1,3 +1,5 @@
+import { profileEditFields, type OwnerEdit } from "@bickr/shared/owner-edit";
+import { OwnerEditConflict, OwnerEditConflicts, OwnerEditNotice, useOwnerEdit, withSavedEditValue } from "../../components/owner-edit";
 import { AccountExport } from "./account-export";
 import { factoryText } from '@bickr/shared/localization';
 import { automaticInstructionLocale } from '@bickr/shared/instruction-language';
@@ -54,13 +56,34 @@ export function ProfileScreen({
 	onAuthIdentityUnlink: (provider: AuthProvider) => Promise<UserProfile | null>;
 	onAvatarUpdated: (profile: UserProfile) => void;
 	onOpenAvatarGeneration: () => void;
-	onSave: (draft: UpdateUserProfileInput) => Promise<UserProfile | null>;
+	onSave: (edit: OwnerEdit) => Promise<UserProfile | null>;
 	onSignOut: () => void;
 	onSessionRevoked: () => void;
 	user: PublicUser;
 }) {
 	const [profile, setProfile] = useState<UserProfile | null>(null);
-	const [draft, setDraft] = useState<ProfileDraft>(() => profileDraftFromUser(user));
+	const edit = useOwnerEdit<PublicUser | UserProfile, ProfileDraft>({
+		source: profile?.id === user.id ? profile : user,
+		fields: profileEditFields,
+		fromSource: source => "inferenceSettings" in source ? profileDraftFromProfile(source) : profileDraftFromUser(source),
+		toInput: profileEditInput, onSave,
+		project: source => {
+			if (!("inferenceSettings" in source)) return source;
+			return { ...source, inferenceSettings: {
+				translation: {
+					...source.inferenceSettings.translation,
+					enabled: source.translationInference?.enabled ?? Boolean(source.inferenceSettings.translation?.enabled),
+				},
+			} };
+		},
+		useSavedValue: (source, path, value) => {
+			const next = withSavedEditValue(source, profileEditFields, path, value);
+			return path === "inferenceSettings.translation.enabled" && "inferenceSettings" in next
+				? { ...next, translationInference: undefined }
+				: next;
+		},
+	});
+	const { draft, setDraft } = edit;
 	const [loading, setLoading] = useState(true);
 	const [message, setMessage] = useState("");
 	const [pendingUnlinkProvider, setPendingUnlinkProvider] = useState<AuthProvider | null>(null);
@@ -81,7 +104,6 @@ export function ProfileScreen({
 			}
 			if (result.ok) {
 				setProfile(result.data.profile);
-				setDraft(profileDraftFromProfile(result.data.profile));
 				setMessage("");
 			} else {
 				setMessage(result.message);
@@ -100,9 +122,8 @@ export function ProfileScreen({
 	const profileIncomplete = !(profile?.profileComplete ?? user.profileComplete);
 	const avatarProfile = profile ?? user;
 	const authIdentities = profile?.authIdentities ?? [];
-	const dirty = profile ? profileDraftChanged(draft, profile) : true;
 	const valid = isValidHandle(draft.handle) && draft.displayName.trim().length > 0;
-	const canSave = (dirty || profileIncomplete) && valid && !busy && !loading;
+	const canSave = (edit.dirty || profileIncomplete) && valid && !busy && !loading && !edit.pending && !edit.blocked;
 	const accountConfigurationTarget = { kind: "account_default" } as const;
 	const accountConfiguration = useFixedConfiguration(fixedConfigurationReference(accountConfigurationTarget));
 	const translationConfigurationTarget = { kind: "translation" } as const;
@@ -113,26 +134,8 @@ export function ProfileScreen({
 	);
 
 	async function save(): Promise<void> {
-		const language = languageInputValue(draft.language);
-		const saved = await onSave({
-			handle: draft.handle,
-			language,
-			uiLocale: draft.uiLocale === "system" ? "system" : languageInputValue(draft.uiLocale) ?? defaultLanguageTag,
-			displayName: localizedText(draft.displayName, language),
-			// Only the prompt-owned translation fields travel with the profile; the
-			// reusable inference fields live in the graph and are never rewritten by
-			// an ordinary profile save.
-			inferenceSettings: {
-				translation: {
-					enabled: draft.translationEnabled,
-					prompt: draft.translationPrompt.trim() ? localizedText(draft.translationPrompt, language) : null,
-				},
-			},
-		});
-		if (saved) {
-			setProfile(saved);
-			setDraft(profileDraftFromProfile(saved));
-		}
+		const result = await edit.save(profileIncomplete);
+		if (result && "inferenceSettings" in result.saved) setProfile(result.saved);
 	}
 
 	async function unlinkAuthIdentity(provider: AuthProvider): Promise<void> {
@@ -158,7 +161,7 @@ export function ProfileScreen({
 		toast.push("Deleted avatar", "success");
 	}
 
-	return (
+	const content = (
 		<div className="main-inner">
 			<div className="page-header">
 				<div className="page-title-block">
@@ -185,11 +188,12 @@ export function ProfileScreen({
 						{t.profile.signOut}
 					</button>
 					<button className="btn primary" disabled={!canSave} onClick={() => void save()} type="button">
-						{profileIncomplete ? t.profile.saveAndActivate : t.profile.saveProfile}
+						{edit.retry ? "Try again" : profileIncomplete ? t.profile.saveAndActivate : t.profile.saveProfile}
 					</button>
 				</div>
 			</div>
 
+			<OwnerEditNotice notice={edit.notice} />
 			{profileIncomplete && (
 				<div className="setup-banner">
 					<Icon name="info" size={16} />
@@ -211,7 +215,7 @@ export function ProfileScreen({
 						</div>
 						<div className="field-stack">
 							<div className="field-row">
-								<Field label={t.profile.displayName}>
+								<Field editField="displayName" label={t.profile.displayName}>
 									<input
 										className="input"
 										maxLength={80}
@@ -219,7 +223,7 @@ export function ProfileScreen({
 										value={draft.displayName}
 									/>
 								</Field>
-								<Field help={t.profile.handleHelp} label={t.profile.handle}>
+								<Field editField="handle" help={t.profile.handleHelp} label={t.profile.handle}>
 									<div className="input-prefix">
 										<span className="prefix">hu/</span>
 										<input
@@ -283,7 +287,7 @@ export function ProfileScreen({
 										onChange={(language) => setDraft((current) => ({ ...current, language }))}
 										value={draft.language}
 									/>
-									<Field help={t.profile.uiLanguageHelp} label={t.profile.uiLanguage}>
+									<Field editField="uiLocale" help={t.profile.uiLanguageHelp} label={t.profile.uiLanguage}>
 										<select
 											className="input"
 											onChange={(event) => setDraft((current) => ({ ...current, uiLocale: event.target.value }))}
@@ -326,7 +330,8 @@ export function ProfileScreen({
 								/>
 								<span>Inline translations</span>
 							</label>
-							<Field help="Sent with the source text for each translation request." label="Translation prompt">
+							<OwnerEditConflict field="inferenceSettings.translation.enabled" />
+							<Field editField="inferenceSettings.translation.prompt" help="Sent with the source text for each translation request." label="Translation prompt">
 								<textarea
 									className="textarea"
 									onChange={(event) => setDraft((current) => ({ ...current, translationPrompt: event.target.value }))}
@@ -412,6 +417,7 @@ export function ProfileScreen({
 			<ImageLightbox onClose={() => setLightboxUrl(null)} title={draft.displayName || textValue(user.displayName)} url={lightboxUrl} />
 		</div>
 	);
+	return <OwnerEditConflicts.Provider value={edit.conflicts}>{content}</OwnerEditConflicts.Provider>;
 }
 
 function AuthIdentityRuntimeRow({
@@ -481,16 +487,18 @@ export function savedTranslationConfigurationReference(profile: UserProfile | nu
 		: null;
 }
 
-function profileDraftChanged(draft: ProfileDraft, profile: UserProfile): boolean {
+function profileEditInput(draft: ProfileDraft): UpdateUserProfileInput {
 	const language = languageInputValue(draft.language);
-	const uiLocale = draft.uiLocale === "system" ? "system" : languageInputValue(draft.uiLocale) ?? defaultLanguageTag;
-	const saved = profileDraftFromProfile(profile);
-	return (
-		draft.handle !== profile.handle ||
-		language !== profile.language ||
-		uiLocale !== (profile.uiLocale ?? "system") ||
-		draft.displayName !== textValue(profile.displayName) ||
-		draft.translationEnabled !== saved.translationEnabled ||
-		draft.translationPrompt !== saved.translationPrompt
-	);
+	return {
+		handle: draft.handle,
+		language,
+		uiLocale: draft.uiLocale === "system" ? "system" : languageInputValue(draft.uiLocale) ?? defaultLanguageTag,
+		displayName: localizedText(draft.displayName, language),
+		inferenceSettings: {
+			translation: {
+				enabled: draft.translationEnabled,
+				prompt: draft.translationPrompt.trim() ? localizedText(draft.translationPrompt, language) : null,
+			},
+		},
+	};
 }

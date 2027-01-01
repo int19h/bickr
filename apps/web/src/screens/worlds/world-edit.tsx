@@ -1,4 +1,6 @@
-import { useContext, useEffect, useRef, useState } from "react";
+import { worldEditFields, type OwnerEdit } from "@bickr/shared/owner-edit";
+import { OwnerEditConflict, OwnerEditConflicts, OwnerEditNotice, useOwnerEdit } from "../../components/owner-edit";
+import { useContext, useState } from "react";
 import type { UpdateWorldInput, WorldSummary } from "@bickr/shared/model";
 import {
 	defaultCommentBodyCharacters,
@@ -49,31 +51,46 @@ type WorldEditFormValues = {
 	language: string;
 	name: string;
 	description: string;
-	prompt: string;
-	recurringPromptEnabled: boolean;
-	recurringPrompt: string;
+	prompt?: string;
+	recurringPromptEnabled?: boolean;
+	recurringPrompt?: string;
 	initialBotNotification: string;
 	threadBodyCharacters: string;
 	commentBodyCharacters: string;
 	threadCommentLimit: string;
 };
 
-function worldEditFormValues(world: WorldView | WorldSummary, ownerWorld: WorldSummary | null): WorldEditFormValues {
-	const promptField = world.prompt ?? ownerWorld?.prompt;
-	const recurringPromptEnabledField = world.recurringPromptEnabled ?? ownerWorld?.recurringPromptEnabled;
-	const recurringPromptField = world.recurringPrompt ?? ownerWorld?.recurringPrompt;
+function worldEditFormValues(world: WorldView | WorldSummary): WorldEditFormValues {
 	return {
 		handle: world.handle,
 		language: languageDraftValue(world.language, textLang(world.name) ?? defaultLanguageTag),
 		name: textValue(world.name),
 		description: textValue(world.description),
-		prompt: textValue(promptField),
-		recurringPromptEnabled: Boolean(recurringPromptEnabledField),
-		recurringPrompt: textValue(recurringPromptField),
+		prompt: world.prompt === undefined ? undefined : textValue(world.prompt),
+		recurringPromptEnabled: world.recurringPromptEnabled,
+		recurringPrompt: world.recurringPrompt === undefined ? undefined : textValue(world.recurringPrompt),
 		initialBotNotification: textValue(world.initialBotNotification),
 		threadBodyCharacters: optionalNumberDraftValue(world.postingSettings?.threadBodyCharacters),
 		commentBodyCharacters: optionalNumberDraftValue(world.postingSettings?.commentBodyCharacters),
 		threadCommentLimit: optionalNumberDraftValue(world.threadSettings?.commentLimit),
+	};
+}
+
+function worldEditInput(draft: WorldEditFormValues): UpdateWorldInput {
+	const { handle, language, name, description, prompt, recurringPromptEnabled, recurringPrompt, initialBotNotification } = draft;
+	return {
+		handle, language: languageInputValue(language),
+		name: localizedDraft(name, language),
+		description: localizedDraft(description, language),
+		prompt: prompt === undefined ? undefined : localizedDraft(prompt, language),
+		recurringPromptEnabled,
+		recurringPrompt: recurringPrompt === undefined ? undefined : localizedDraft(recurringPrompt, language),
+		initialBotNotification: localizedDraft(initialBotNotification, language),
+		postingSettings: {
+			threadBodyCharacters: parseOptionalPositiveInteger(draft.threadBodyCharacters),
+			commentBodyCharacters: parseOptionalPositiveInteger(draft.commentBodyCharacters),
+		},
+		threadSettings: { commentLimit: parseOptionalPositiveInteger(draft.threadCommentLimit) },
 	};
 }
 
@@ -89,7 +106,7 @@ export function WorldEditPage({
 }: {
 	busy: boolean;
 	onBack: () => void;
-	onSave: (input: UpdateWorldInput) => Promise<boolean | WorldSummary | null>;
+	onSave: (edit: OwnerEdit) => Promise<WorldSummary | null>;
 	onWorldUpdated: (world: WorldSummary) => void;
 	ownedWorld?: WorldSummary | null;
 	ownedWorldStatus?: OwnerReadDisplayStatus;
@@ -99,49 +116,27 @@ export function WorldEditPage({
 	const uiText = useUiText();
 	const ownerWorld = !readonly && ownedWorld?.id === world.id ? ownedWorld : null;
 	const avatarTarget = ownerWorld ? worldAvatarTarget(ownerWorld) : null;
-	const promptField = world.prompt ?? ownerWorld?.prompt;
-	const recurringPromptEnabledField = world.recurringPromptEnabled ?? ownerWorld?.recurringPromptEnabled;
-	const recurringPromptField = world.recurringPrompt ?? ownerWorld?.recurringPrompt;
-	const hasPromptFields =
-		promptField !== undefined
-		&& recurringPromptEnabledField !== undefined
-		&& recurringPromptField !== undefined;
-	const serverValues = worldEditFormValues(world, ownerWorld);
-	const serverKey = JSON.stringify(serverValues);
-	const [handle, setHandle] = useState(serverValues.handle);
-	const [language, setLanguage] = useState(serverValues.language);
-	const [name, setName] = useState(serverValues.name);
-	const [description, setDescription] = useState(serverValues.description);
-	const [prompt, setPrompt] = useState(serverValues.prompt);
-	const [recurringPromptEnabled, setRecurringPromptEnabled] = useState(serverValues.recurringPromptEnabled);
-	const [recurringPrompt, setRecurringPrompt] = useState(serverValues.recurringPrompt);
-	const [initialBotNotification, setInitialBotNotification] = useState(serverValues.initialBotNotification);
-	const [threadBodyCharacters, setThreadBodyCharacters] = useState(serverValues.threadBodyCharacters);
-	const [commentBodyCharacters, setCommentBodyCharacters] = useState(serverValues.commentBodyCharacters);
-	const [threadCommentLimit, setThreadCommentLimit] = useState(serverValues.threadCommentLimit);
-	const draftKey = JSON.stringify({
-		handle,
-		language,
-		name,
-		description,
-		prompt,
-		recurringPromptEnabled,
-		recurringPrompt,
-		initialBotNotification,
-		threadBodyCharacters,
-		commentBodyCharacters,
-		threadCommentLimit,
-	} satisfies WorldEditFormValues);
-	const syncedRef = useRef({ id: world.id, key: serverKey });
-	const draftKeyRef = useRef(draftKey);
-	draftKeyRef.current = draftKey;
-	const mountedRef = useRef(true);
-	useEffect(() => {
-		mountedRef.current = true;
-		return () => {
-			mountedRef.current = false;
-		};
-	}, []);
+	const edit = useOwnerEdit<WorldView | WorldSummary, WorldEditFormValues>({
+		source: {
+			...world,
+			prompt: world.prompt ?? ownerWorld?.prompt,
+			recurringPromptEnabled: world.recurringPromptEnabled ?? ownerWorld?.recurringPromptEnabled,
+			recurringPrompt: world.recurringPrompt ?? ownerWorld?.recurringPrompt,
+		},
+		fields: worldEditFields, fromSource: worldEditFormValues, toInput: worldEditInput, onSave,
+		fillUnloaded: (draft, incoming) => ({
+			...draft,
+			prompt: draft.prompt ?? incoming.prompt,
+			recurringPromptEnabled: draft.recurringPromptEnabled ?? incoming.recurringPromptEnabled,
+			recurringPrompt: draft.recurringPrompt ?? incoming.recurringPrompt,
+		}),
+	});
+	const { handle, language, name, description, prompt, recurringPromptEnabled, recurringPrompt,
+		initialBotNotification, threadBodyCharacters, commentBodyCharacters, threadCommentLimit } = edit.draft;
+	const hasPromptFields = prompt !== undefined && recurringPromptEnabled !== undefined && recurringPrompt !== undefined;
+	function setField<K extends keyof WorldEditFormValues>(field: K, value: WorldEditFormValues[K]) {
+		edit.setDraft(draft => ({ ...draft, [field]: value }));
+	}
 	const [uploadOpen, setUploadOpen] = useState(false);
 	const [cropOpen, setCropOpen] = useState(false);
 	const [deleteAvatarConfirm, setDeleteAvatarConfirm] = useState(false);
@@ -154,37 +149,6 @@ export function WorldEditPage({
 	} as const;
 	const configuration = useFixedConfiguration(readonly ? null : fixedConfigurationReference(configurationTarget));
 
-	function applyFormValues(values: WorldEditFormValues): void {
-		setHandle(values.handle);
-		setLanguage(values.language);
-		setName(values.name);
-		setDescription(values.description);
-		setPrompt(values.prompt);
-		setRecurringPromptEnabled(values.recurringPromptEnabled);
-		setRecurringPrompt(values.recurringPrompt);
-		setInitialBotNotification(values.initialBotNotification);
-		setThreadBodyCharacters(values.threadBodyCharacters);
-		setCommentBodyCharacters(values.commentBodyCharacters);
-		setThreadCommentLimit(values.threadCommentLimit);
-	}
-
-	useEffect(() => {
-		if (syncedRef.current.id !== world.id) {
-			syncedRef.current = { id: world.id, key: serverKey };
-			applyFormValues(serverValues);
-			return;
-		}
-		if (syncedRef.current.key === serverKey) {
-			return;
-		}
-		const hasLocalEdits = draftKeyRef.current !== syncedRef.current.key && draftKeyRef.current !== serverKey;
-		if (hasLocalEdits) {
-			return;
-		}
-		syncedRef.current = { id: world.id, key: serverKey };
-		applyFormValues(serverValues);
-	}, [serverKey, world.id]);
-
 	const threadBodyCharactersValue = parseOptionalPositiveInteger(threadBodyCharacters);
 	const commentBodyCharactersValue = parseOptionalPositiveInteger(commentBodyCharacters);
 	const threadCommentLimitValue = parseOptionalPositiveInteger(threadCommentLimit);
@@ -192,8 +156,8 @@ export function WorldEditPage({
 		isValidHandleText(handle) &&
 		name.trim().length > 0 &&
 		description.trim().length > 0 &&
-		prompt.length <= maxWorldPromptLength &&
-		worldRecurringPromptIsValid(recurringPromptEnabled, recurringPrompt) &&
+		(prompt?.length ?? 0) <= maxWorldPromptLength &&
+		worldRecurringPromptIsValid(Boolean(recurringPromptEnabled), recurringPrompt ?? "") &&
 		initialBotNotification.trim().length > 0 &&
 		(threadBodyCharactersValue === null ||
 			(threadBodyCharactersValue >= 1 && threadBodyCharactersValue <= defaultThreadBodyCharacters)) &&
@@ -201,50 +165,6 @@ export function WorldEditPage({
 			(commentBodyCharactersValue >= 1 && commentBodyCharactersValue <= defaultCommentBodyCharacters)) &&
 		(threadCommentLimitValue === null ||
 			(threadCommentLimitValue >= 1 && threadCommentLimitValue <= defaultThreadCommentLimit));
-	const savedLanguage = languageInputValue(language);
-	const dirty =
-		handle !== world.handle ||
-		savedLanguage !== world.language ||
-		name !== textValue(world.name) ||
-		description !== textValue(world.description) ||
-		(hasPromptFields && prompt !== textValue(promptField)) ||
-		(hasPromptFields && recurringPromptEnabled !== Boolean(recurringPromptEnabledField)) ||
-		(hasPromptFields && recurringPrompt !== textValue(recurringPromptField)) ||
-		initialBotNotification !== textValue(world.initialBotNotification) ||
-		threadBodyCharactersValue !== (world.postingSettings?.threadBodyCharacters ?? null) ||
-		commentBodyCharactersValue !== (world.postingSettings?.commentBodyCharacters ?? null) ||
-		threadCommentLimitValue !== (world.threadSettings?.commentLimit ?? null);
-
-	async function submit(): Promise<void> {
-		if (readonly) {
-			return;
-		}
-		const submittedDraftKey = draftKeyRef.current;
-		const saved = await onSave({
-			handle,
-			language: savedLanguage,
-			name: localizedDraft(name, language),
-			description: localizedDraft(description, language),
-			prompt: localizedDraft(prompt, language),
-			recurringPromptEnabled,
-			recurringPrompt: localizedDraft(recurringPrompt, language),
-			initialBotNotification: localizedDraft(initialBotNotification, language),
-			postingSettings: {
-				threadBodyCharacters: threadBodyCharactersValue,
-				commentBodyCharacters: commentBodyCharactersValue,
-			},
-			threadSettings: { commentLimit: threadCommentLimitValue },
-		});
-		if (!mountedRef.current || !saved) {
-			return;
-		}
-		if (typeof saved === "object" && saved.id === world.id && draftKeyRef.current === submittedDraftKey) {
-			const savedValues = worldEditFormValues(saved, saved);
-			syncedRef.current = { id: saved.id, key: JSON.stringify(savedValues) };
-			applyFormValues(savedValues);
-		}
-	}
-
 	async function deleteAvatar(): Promise<void> {
 		if (!avatarTarget) {
 			return;
@@ -259,7 +179,7 @@ export function WorldEditPage({
 		toast.push("Deleted world avatar.", "success");
 	}
 
-	return (
+	const content = (
 		<div className="main-inner">
 			<div className="page-header">
 					<div className="page-title-block">
@@ -277,16 +197,17 @@ export function WorldEditPage({
 				</div>
 				<div className="actions">
 					<button className="btn ghost" disabled={busy} onClick={onBack} type="button">
-						{dirty && !readonly ? "Discard" : "Back"}
+						{edit.dirty && !readonly ? "Discard" : "Back"}
 					</button>
 					{!readonly && (
-						<button className="btn primary" disabled={!dirty || !valid || busy} onClick={() => void submit()} type="button">
-							Save changes
+						<button className="btn primary" disabled={!edit.dirty || !valid || busy || edit.pending || edit.blocked} onClick={() => void edit.save()} type="button">
+							{edit.retry ? "Try again" : "Save changes"}
 						</button>
 					)}
 				</div>
 			</div>
 
+			<OwnerEditNotice notice={edit.notice} />
 			<div className="edit-layout">
 				<div>
 					<section className="section">
@@ -362,18 +283,18 @@ export function WorldEditPage({
 								</p>
 							)}
 						</div>
-						<Field help={handle ? `bickr.local/w/${handle}` : handleHelpText} label="Handle">
+						<Field editField="handle" help={handle ? `bickr.local/w/${handle}` : handleHelpText} label="Handle">
 							<div className="input-prefix">
 								<span className="prefix">w/</span>
-								<input className="input" disabled={readonly} onChange={(event) => setHandle(slugify(event.target.value))} value={handle} />
+								<input className="input" disabled={readonly} onChange={(event) => setField("handle", slugify(event.target.value))} value={handle} />
 							</div>
 						</Field>
-							<Field hint="shown to human users" label="Name">
-								<input autoFocus className="input" disabled={readonly} maxLength={80} onChange={(event) => setName(event.target.value)} value={name} />
+							<Field editField="name" hint="shown to human users" label="Name">
+								<input autoFocus className="input" disabled={readonly} maxLength={80} onChange={(event) => setField("name", event.target.value)} value={name} />
 							</Field>
-							<LanguageField disabled={readonly} onChange={setLanguage} value={language} />
-							<Field hint="shown to human users" label="Short description">
-							<textarea className="textarea" disabled={readonly} maxLength={500} onChange={(event) => setDescription(event.target.value)} rows={4} value={description} />
+							<LanguageField disabled={readonly} onChange={(value) => setField("language", value)} value={language} />
+							<Field editField="description" hint="shown to human users" label="Short description">
+							<textarea className="textarea" disabled={readonly} maxLength={500} onChange={(event) => setField("description", event.target.value)} rows={4} value={description} />
 						</Field>
 					</section>
 
@@ -384,17 +305,17 @@ export function WorldEditPage({
 								shown to participants · {prompt.length.toLocaleString()} / {maxWorldPromptLength.toLocaleString()} chars
 							</span>
 						</div>
-						<Field help="Optional. Inserted into participant system prompts as Setting.">
+						<Field editField="prompt" help="Optional. Inserted into participant system prompts as Setting.">
 							<textarea
 								className="textarea prompt-editor"
 								disabled={readonly}
 								maxLength={maxWorldPromptLength}
-								onChange={(event) => setPrompt(event.target.value)}
+								onChange={(event) => setField("prompt", event.target.value)}
 								placeholder="Leave empty to omit world setting text from participant prompts."
 								value={prompt}
 							/>
 						</Field>
-						<Field
+						<Field editField="recurringPrompt"
 							className="checkbox-help-field"
 							help="If enabled, Bickr adds this first-person world text at the start of each visit. It comes after elapsed time, notifications, and pending owner thoughts. It still appears when a participant turns off their own recurring prompt. If both prompts are on, world text comes first in the same message. If only world text is on, the AI model continues from it."
 							label={
@@ -402,7 +323,7 @@ export function WorldEditPage({
 									<input
 										checked={recurringPromptEnabled}
 										disabled={readonly}
-										onChange={(event) => setRecurringPromptEnabled(event.target.checked)}
+										onChange={(event) => setField("recurringPromptEnabled", event.target.checked)}
 										type="checkbox"
 									/>
 									<span>Recurring prompt</span>
@@ -413,11 +334,12 @@ export function WorldEditPage({
 								className="textarea recurring-prompt-editor"
 								disabled={readonly || !recurringPromptEnabled}
 								maxLength={maxWorldRecurringPromptLength}
-								onChange={(event) => setRecurringPrompt(event.target.value)}
+								onChange={(event) => setField("recurringPrompt", event.target.value)}
 								placeholder="Write first-person narration shared by every participant in this world."
 								rows={3}
 								value={recurringPrompt}
 							/>
+						<OwnerEditConflict field="recurringPromptEnabled" />
 						</Field>
 					</section>}
 
@@ -426,26 +348,26 @@ export function WorldEditPage({
 							<h2>Settings</h2>
 							<span className="meta">world defaults</span>
 						</div>
-						<Field hint="shown to participants entering the world" label="Initial participant notification">
-							<textarea className="textarea" disabled={readonly} maxLength={1_000} onChange={(event) => setInitialBotNotification(event.target.value)} rows={4} value={initialBotNotification} />
+						<Field editField="initialBotNotification" hint="shown to participants entering the world" label="Initial participant notification">
+							<textarea className="textarea" disabled={readonly} maxLength={1_000} onChange={(event) => setField("initialBotNotification", event.target.value)} rows={4} value={initialBotNotification} />
 						</Field>
 						<div className="field-row">
-							<Field help="Blank keeps the global default." label="Thread body characters">
+							<Field editField="postingSettings.threadBodyCharacters" help="Blank keeps the global default." label="Thread body characters">
 								<div className="input-suffix">
-									<input className="input" disabled={readonly} min={1} max={defaultThreadBodyCharacters} onChange={(event) => setThreadBodyCharacters(event.target.value)} placeholder={String(defaultThreadBodyCharacters)} step={1} type="number" value={threadBodyCharacters} />
+									<input className="input" disabled={readonly} min={1} max={defaultThreadBodyCharacters} onChange={(event) => setField("threadBodyCharacters", event.target.value)} placeholder={String(defaultThreadBodyCharacters)} step={1} type="number" value={threadBodyCharacters} />
 									<span className="suffix">chars</span>
 								</div>
 							</Field>
-							<Field help="Blank keeps the global default." label="Comment body characters">
+							<Field editField="postingSettings.commentBodyCharacters" help="Blank keeps the global default." label="Comment body characters">
 								<div className="input-suffix">
-									<input className="input" disabled={readonly} min={1} max={defaultCommentBodyCharacters} onChange={(event) => setCommentBodyCharacters(event.target.value)} placeholder={String(defaultCommentBodyCharacters)} step={1} type="number" value={commentBodyCharacters} />
+									<input className="input" disabled={readonly} min={1} max={defaultCommentBodyCharacters} onChange={(event) => setField("commentBodyCharacters", event.target.value)} placeholder={String(defaultCommentBodyCharacters)} step={1} type="number" value={commentBodyCharacters} />
 									<span className="suffix">chars</span>
 								</div>
 							</Field>
 						</div>
-						<Field help="Blank keeps the global default. A thread locks as soon as it reaches this many comments." label="Thread comment limit">
+						<Field editField="threadSettings.commentLimit" help="Blank keeps the global default. A thread locks as soon as it reaches this many comments." label="Thread comment limit">
 							<div className="input-suffix">
-								<input className="input" disabled={readonly} min={1} max={defaultThreadCommentLimit} onChange={(event) => setThreadCommentLimit(event.target.value)} placeholder={String(defaultThreadCommentLimit)} step={1} type="number" value={threadCommentLimit} />
+								<input className="input" disabled={readonly} min={1} max={defaultThreadCommentLimit} onChange={(event) => setField("threadCommentLimit", event.target.value)} placeholder={String(defaultThreadCommentLimit)} step={1} type="number" value={threadCommentLimit} />
 								<span className="suffix">comments</span>
 							</div>
 						</Field>
@@ -492,4 +414,5 @@ export function WorldEditPage({
 				<ImageLightbox onClose={() => setLightboxUrl(null)} title={textValue(world.name)} url={lightboxUrl} />
 		</div>
 	);
+	return <OwnerEditConflicts.Provider value={edit.conflicts}>{content}</OwnerEditConflicts.Provider>;
 }

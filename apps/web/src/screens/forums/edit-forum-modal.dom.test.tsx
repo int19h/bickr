@@ -1,3 +1,4 @@
+import type { OwnerEdit } from "@bickr/shared/owner-edit";
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
@@ -6,7 +7,6 @@ import {
 	publicWorldListSummary,
 	type ForumSummary,
 	type LanguageTag,
-	type UpdateForumInput,
 } from "@bickr/shared/model";
 import type { WorldView } from "../../components/content";
 import { EditForumModal } from "./forum-components";
@@ -58,7 +58,7 @@ const forum: ForumSummary = {
 
 let container: HTMLDivElement;
 let root: Root;
-let saved: UpdateForumInput[];
+let saved: OwnerEdit[];
 
 async function render(target: ForumSummary): Promise<void> {
 	await act(async () => {
@@ -69,7 +69,7 @@ async function render(target: ForumSummary): Promise<void> {
 				onClose={() => undefined}
 				onSave={async (_forum, input) => {
 					saved.push(input);
-					return true;
+					return { ...target, readOnly: Boolean(input.changes.readOnly) };
 				}}
 				world={world}
 			/>,
@@ -132,7 +132,20 @@ describe("forum edit modal read-only checkbox", () => {
 		await click(saveButton());
 
 		expect(saved).toHaveLength(1);
-		expect(saved[0]).toMatchObject({ readOnly: true });
+		expect(saved[0]).toEqual({
+			kind: "owner_edit", id: forum.id, worldId: world.id,
+			changes: { readOnly: true }, expected: { readOnly: false },
+		});
+	});
+
+	it("keeps the original expectation through a refreshed forum prop", async () => {
+		await render(forum);
+		await click(readOnlyCheckbox());
+		await render({ ...forum, description: localizedText("Another tab's description.", language) });
+		expect(readOnlyCheckbox().checked).toBe(true);
+		await click(saveButton());
+		expect(saved[0]?.changes).toEqual({ readOnly: true });
+		expect(saved[0]?.expected).toEqual({ readOnly: false });
 	});
 
 	it("starts checked for a read-only forum and goes clean again when toggled back", async () => {

@@ -233,7 +233,7 @@ function ForumAppHarness({
 			onReference={() => {}}
 			onRefresh={(options) => loadThreads(activeForum, options)}
 			onToggleSubscription={async () => {}}
-			onUpdateForum={async () => true}
+			onUpdateForum={async () => null}
 			ownedBots={[]}			ownedBotsRead={{ kind: "current" }}			onReadOwnedBots={async () => []}
 			shownView={viewsByForum[activeForum.id]}
 			subscribed={false}
@@ -256,7 +256,7 @@ async function renderPage(extra: Partial<ComponentProps<typeof ForumPage>> = {})
 				onReference={() => {}}
 				onRefresh={async () => []}
 				onToggleSubscription={async () => {}}
-				onUpdateForum={async () => true}
+				onUpdateForum={async () => null}
 				ownedBots={[]}				ownedBotsRead={{ kind: "current" }}				onReadOwnedBots={async () => []}
 				subscribed={false}
 				threads={[]}
@@ -1645,7 +1645,7 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 					return new Promise<Response>((resolve) => pendingWorldPatches.push({
 						body,
 						resolve: (res) => {
-							const parsed = JSON.parse(body || "{}") as { handle?: string };
+							const { changes: parsed } = JSON.parse(body) as { changes: { handle?: string } };
 							if (parsed.handle) {
 								currentOwnedWorld = { ...currentOwnedWorld, handle: parsed.handle };
 							}
@@ -1959,7 +1959,7 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 				// Submit a real forum rename on Visit 1 and hold its PATCH response.
 				await h.submitForumRename("general", "general-v2");
 				expect(h.pendingForumPatches).toHaveLength(1);
-				expect(JSON.parse(h.pendingForumPatches[0]!.body)).toEqual({ handle: "general-v2" });
+				expect(JSON.parse(h.pendingForumPatches[0]!.body)).toEqual({ kind: "owner_edit", id: forum.id, worldId: forum.worldId, changes: { handle: "general-v2" }, expected: { handle: forum.handle } });
 
 				// Leave Visit 1 and re-enter the same forum on Visit 2 with Alpha Match loaded.
 				await act(async () => { box.querySelector<HTMLAnchorElement>(".forum-head .crumb a")!.click(); });
@@ -2004,7 +2004,7 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 				h.pendingThreadLists.length = 0;
 				await h.submitForumRename("general", "general-v2");
 				expect(h.pendingForumPatches).toHaveLength(1);
-				expect(JSON.parse(h.pendingForumPatches[0]!.body)).toEqual({ handle: "general-v2" });
+				expect(JSON.parse(h.pendingForumPatches[0]!.body)).toEqual({ kind: "owner_edit", id: forum.id, worldId: forum.worldId, changes: { handle: "general-v2" }, expected: { handle: forum.handle } });
 
 				await act(async () => {
 					window.history.pushState(null, "", "/w/public/f/general/t/thr_alpha?drawing=thr_alpha_root.0");
@@ -2123,7 +2123,7 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 				await act(async () => { [...box.querySelectorAll<HTMLButtonElement>(".modal button")].find((b) => b.textContent?.trim() === "Save changes")!.click(); });
 				expect(h.pendingForumPatches).toHaveLength(1);
 				const descPatch = h.pendingForumPatches.shift()!;
-				expect(JSON.parse(descPatch.body)).not.toHaveProperty("handle");
+				expect(JSON.parse(descPatch.body).changes).toEqual({ description: "Delayed description update" });
 
 				// Rename general -> general-v2 on a second action and resolve it immediately.
 				await h.submitForumRename("general", "general-v2");
@@ -2215,7 +2215,7 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 					// Start renaming the forum during the second owner search.
 					await h.submitForumRename("general", "general-v2");
 					expect(h.pendingForumPatches).toHaveLength(1);
-					expect(JSON.parse(h.pendingForumPatches[0]!.body)).toEqual({ handle: "general-v2" });
+					expect(JSON.parse(h.pendingForumPatches[0]!.body)).toEqual({ kind: "owner_edit", id: forum.id, worldId: forum.worldId, changes: { handle: "general-v2" }, expected: { handle: forum.handle } });
 
 					const ownerReplacementRow: ThreadSummary = {
 						...makeThread("thr_owner_repl", "Owner Replacement Result"),
@@ -2286,7 +2286,7 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 				await h.setTextControlVal(handleInput, "public-v2");
 				await act(async () => { [...box.querySelectorAll<HTMLButtonElement>("button")].find((b) => b.textContent?.trim() === "Save changes")!.click(); });
 				expect(h.pendingWorldPatches).toHaveLength(1);
-				expect(JSON.parse(h.pendingWorldPatches[0]!.body)).toMatchObject({ handle: "public-v2" });
+				expect(JSON.parse(h.pendingWorldPatches[0]!.body)).toMatchObject({ changes: { handle: "public-v2" }, expected: { handle: "public" } });
 			};
 
 			// Case 1: filtered forum view.
@@ -2598,7 +2598,7 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 				await h.setTextControlVal(handleInput, "general-v2");
 				await act(async () => { [...box.querySelectorAll<HTMLButtonElement>(".modal button")].find((b) => b.textContent?.trim() === "Save")!.click(); });
 				expect(h.pendingForumPatches).toHaveLength(1);
-				expect(JSON.parse(h.pendingForumPatches[0]!.body)).toEqual({ handle: "general-v2" });
+				expect(JSON.parse(h.pendingForumPatches[0]!.body)).toEqual({ kind: "owner_edit", id: forum.id, worldId: forum.worldId, changes: { handle: "general-v2" }, expected: { handle: forum.handle } });
 				await act(async () => {
 					h.pendingForumPatches.pop()!.resolve(okJson({ forum: { ...forum, handle: "general-v2" } }));
 					await Promise.resolve();
@@ -3040,7 +3040,7 @@ describe("Forum thread filter and pagination (B2, T10)", () => {
 
 		it("updateBot (base 3a2576ad parity): completing a bot rename from editor while viewing its personal forum returns to /w/public/u/alpha-bot-v2/edit", async () => {
 			// Recorded base 3a2576ad result (code-r7-personal-base.out):
-			// completing bot rename opens "/w/public/u/alpha-bot-v2/edit" and sends no forum list GET.
+			// completing bot rename opens "/w/public/u/alpha-bot-v2/edit".
 			const personalForum: ForumSummary = {
 				...forum,
 				id: "frm_personal_alpha",

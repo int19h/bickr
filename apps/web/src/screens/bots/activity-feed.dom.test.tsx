@@ -197,7 +197,7 @@ async function renderWorld(extra: Partial<ComponentProps<typeof WorldDetail>> = 
 				onStartBot={() => {}}
 				onToggleSubscription={async () => {}}
 				onUpdateBotGroupTitle={async () => true}
-				onUpdateForum={async () => true}
+				onUpdateForum={async () => null}
 				subscribed={false}
 				tab="activity"
 				world={world}

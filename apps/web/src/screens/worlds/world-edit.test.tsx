@@ -47,7 +47,7 @@ function render(overrides: Partial<WorldSummary> = {}, readonly = false): string
 		<WorldEditPage
 			busy={false}
 			onBack={() => undefined}
-			onSave={async () => true}
+			onSave={async () => null}
 			onWorldUpdated={() => undefined}
 			ownedWorld={readonly ? null : fullWorld}
 			readonly={readonly}
@@ -99,7 +99,7 @@ describe("WorldEditPage recurring prompt", () => {
 			<WorldEditPage
 				busy={false}
 				onBack={() => undefined}
-				onSave={async () => true}
+				onSave={async () => null}
 				onWorldUpdated={() => undefined}
 				ownedWorld={null}
 				readonly={true}
@@ -151,7 +151,7 @@ describe("WorldEditPage inference configuration", () => {
 			<WorldEditPage
 				busy={false}
 				onBack={() => undefined}
-				onSave={async () => true}
+				onSave={async () => null}
 				onWorldUpdated={() => undefined}
 				ownedWorld={null}
 				ownedWorldStatus="loading"
@@ -170,7 +170,7 @@ describe("WorldEditPage inference configuration", () => {
 			<WorldEditPage
 				busy={false}
 				onBack={() => undefined}
-				onSave={async () => true}
+				onSave={async () => null}
 				onWorldUpdated={() => undefined}
 				ownedWorld={null}
 				ownedWorldStatus="failed"
@@ -184,7 +184,7 @@ describe("WorldEditPage inference configuration", () => {
 			<WorldEditPage
 				busy={false}
 				onBack={() => undefined}
-				onSave={async () => true}
+				onSave={async () => null}
 				onWorldUpdated={() => undefined}
 				ownedWorld={null}
 				ownedWorldStatus="unauthorized"
